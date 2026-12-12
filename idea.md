@@ -1,6 +1,6 @@
 # MyNotch — Project Idea & Progress Log
 
-> Living specification and progress tracker for **MyNotch** (our custom Windows 10/11 Dynamic Island / NotchPixel-style overlay built from scratch). Update this file after every completed task so any agent or developer can immediately pick up context.
+> Living specification and progress tracker for **MyNotch** (our custom Windows 10/11 Dynamic Island / NotchPixel-style overlay built from scratch). **Rule: Always update this file automatically after every completed task** so any agent or developer can immediately pick up context.
 
 ---
 
@@ -54,24 +54,52 @@ Build a lightweight, native-feeling Windows top-edge Notch / Floating Island uti
 
 ---
 
-## 4. Planned Modules (Roadmap)
-- [x] **Step 1 — Base Notch Shell:** Borderless DComp + SkiaSharp pill, hover expand/collapse, click-through hit-testing, Per-Monitor DPI scaling.
-- [x] **Step 2 — Tray Icon + WPF Settings + Persistence:** Native tray icon, lazy WPF Settings window with live preview, JSON persistence.
-- [x] **Step 3 — Now Playing Media Module:** WinRT `GlobalSystemMediaTransportControlsSessionManager` for album art, track title/artist, source app/status, play/pause/next/prev buttons, and scrubbable progress bar inside expanded island + compact art/title/equalizer pill when collapsed.
-- [ ] **Step 4 — Fullscreen Game/Video Auto-Hide:** Use `SHQueryUserNotificationState` (`QUNS_RUNNING_D3D_FULL_SCREEN`) / foreground fullscreen window checks to hide or slim the notch during fullscreen apps/games.
-- [ ] **Step 5 — Quick Controls & Mic Indicator:** WASAPI / Core Audio (`NAudio`) for volume slider, mic mute hotkey + active-mic dot/timer.
-- [ ] **Step 6 — File Shelf & Clipboard History:** Drag-and-drop temporary file tray (`IDropTarget` / `DoDragDrop`) + `AddClipboardFormatListener` history with pinning.
-- [ ] **Step 7 — LAN QR File Transfer & Lazy WebView2 Drawer:** Local HTTP + QR share to phone, and lazy-initialized `WebView2` mini-drawer.
+## 4. Planned Modules & Feature Backlog (Analyzed from notchpixel.com)
+
+### Completed Foundation
+- [x] **Base Notch Shell:** Borderless DComp + SkiaSharp pill, hover expand/collapse, dynamic window region click-through, Per-Monitor DPI scaling.
+- [x] **Tray Icon + WPF Settings + Persistence:** Native tray icon, lazy WPF Settings window with live preview, atomic JSON persistence.
+- [x] **Now Playing Media Controls (v1):** WinRT SMTC (`GlobalSystemMediaTransportControlsSessionManager`) album art, title/artist, source badge, play/pause/next/prev, scrubbable progress bar, compact pill art + equalizer.
+
+### Visual & UX Polish (NotchPixel Aesthetic Reference)
+- **True MacBook Notch Concave Fillets:** Inverted upper outer corner fillets (`Notch` mode) so top edges curve smoothly into the screen bezel instead of sharp 90° corners.
+- **Top Tab Navigation Bar in Expanded Island:** Horizontal icon tab bar at the top of the expanded card (`Music`, `Notifications`, `Quick Controls`, `Shelf`, `Clipboard`, `Widgets`, `Launcher`, `Calls`, `Web`, `AI Agents`, `Settings` + quick `Palette` switcher).
+- **Surface & Theme Presets:** `Liquid Glass` (backdrop blur / refraction look + specular hairline border), `Acrylic`, `Pure Black` (OLED bezel blend), `Graphite`, `Pure White` (light mode), plus soft themes (`Rosé`, `Lavender`, `Peach`, `Sakura`, `Candy Glass`).
+- **Music Polish:** Album-art ambient card background tint, live 30fps resting visualizer (pixel dot grid / rounded bars), 5 progress bar styles (standard, wavy, themed), per-app music rules (exclude browsers/games), and optional synced lyrics drawer (`LRCLIB`).
+- **Resting Pill Faces & Motion:** Configurable resting faces when no music is playing (Clock, Date, Weather, Battery, CPU/Temp, Next Event, Hidden-until-hover) + `Open delay`, `Fluid / Balanced / Battery saver` motion presets, and left/center/right side placement + multi-monitor selector.
+
+### Selectable Feature Modules (Pick One-by-One)
+1. **Fullscreen Game/Video Auto-Hide & Slim Game Strip** (`SHQueryUserNotificationState` + foreground fullscreen detection; hide in fullscreen or switch to slim telemetry strip `FPS / CPU / GPU / RAM / Net`).
+2. **Global Hotkeys (`Settings > Keys`)** (`RegisterHotKey` for Toggle Island `Ctrl+Alt+N`, Play/Pause `Ctrl+Alt+P`, Global Mic Mute `Ctrl+Alt+M`, Hide `Ctrl+Alt+H`, Screenshot `Ctrl+Alt+S`, Color Picker `Ctrl+Alt+C`).
+3. **Quick Controls Tab & Status Pop-ups** (Vertical Volume & DDC Monitor Brightness pill sliders, output/input device switcher, Wi-Fi / Bluetooth / Night Light / Focus / Mute toggles, Windows power plans, plus top-center HUD pop-ups for Volume, Brightness, Caps/Num/Scroll Lock, and Battery/Bluetooth).
+4. **Calls, Global Mic Mute & Privacy Sensor Dot** (Core Audio `IAudioEndpointVolume` + `IAudioSessionManager2` event-driven mic/camera/screen-in-use dot naming active app, global mute hotkey, call timer, and muted-mic alert).
+5. **Notifications Mirror & Reminders** (WinRT `UserNotificationListener` stacked alerts with app icons + slide-down Reminder banners with Snooze/Done).
+6. **File Shelf & LAN QR Phone Transfer** (`IDropTarget` / `DoDragDrop` multi-file shelf with format badges + local HTTP server + QR code to send/receive files & clipboard over Wi-Fi).
+7. **Clipboard History + Snippets + OCR** (`AddClipboardFormatListener` capturing text, links, images, files, pinned snippets, DPAPI encryption, password-manager exclusion, and Windows OCR "Copy text" on images).
+8. **Widgets Grid (2×2 Cards & Desktop Pinning)** (Clock/Day Clock, Weather, Focus Timer, Countdown, To-do, Quick Note, Batteries, PC Stats, Ping, Calculator, Calendar strip).
+9. **Launcher & Capture Tools** (Screenshot, Snip, Screen+Audio Recording with red `REC` pill, 6 customizable app shortcut slots, Color Picker).
+10. **Lazy WebView2 Drawer** (Pinned sites like YouTube/YT Music/Spotify/Wikipedia, initialized only when opened so 0 MB at idle).
+11. **AI Agents Monitor (`>_` Tab)** (Status cards for Claude Code, Codex, Antigravity, custom agents: `needs you`, `working`, `done`, elapsed time, workspace).
+12. **Loopback HTTP / CLI Automation API** (Local `127.0.0.1` `/notify` and `/tile` endpoints for pushing custom alerts/tiles from scripts).
+13. **Stream Chat & OBS Pill / Desktop Extras** (Twitch/YouTube chat drawer, OBS `REC` scene pill, Custom 3D Alt+Tab, Live Video Wallpaper, Custom Taskbar/Dock).
 
 ---
 
 ## 5. Task & Bugfix Changelog
+- **2026-12-12 — Analyzed `notchpixel.com` Reference Design & Full Feature Blueprint:**
+  - Inspected `notchpixel.com` (homepage, 18 Tour tabs, `/footprint`, `/updates`, `/press`, `/features/*`, `/guides/`) via browser analysis and online search.
+  - Documented NotchPixel's visual anatomy (concave upper notch fillets, Liquid Glass/Acrylic/Pure Black/Soft themes, top icon tab bar, resting faces, 30fps equalizer dot/bar styles, album-art ambient tint, ClearType crispness, and ~13 MB / 0% idle CPU target) and full 13-module roadmap in Section 4.
+  - Added explicit rule to automatically update `idea.md` after every task.
+- **2026-12-12 — Core Reliability Audit Fixes:**
 - **2026-12-12 — Core Reliability Audit Fixes:**
   - Replaced margin `HTTRANSPARENT` hit testing with a rounded window region that tracks the pill geometry, including square top corners in Notch mode. The region makes outside input pass through across process boundaries; it clips the external shadow, so the renderer now uses inset edge strokes.
   - Added DPI-change handling that applies the OS suggested position and scales the surface, uses primary monitor bounds for placement, and repositions after display topology changes. Monitor selection remains primary-display based.
   - Media controls now honor SMTC capability flags for visual and input states. Serialized current-session access, discarded stale thumbnail results, avoided disposing the refresh semaphore during in-flight operations, and logged media command failures.
   - Added config normalization and atomic JSON replacement, logged malformed config, guarded native window procedures, and pinned direct NuGet versions with a generated lock file.
-  - Initialized Git with a `.gitignore` for build output. Build verified successfully with zero warnings/errors using a separate output folder; live click-through, DPI, and performance still need runtime verification.
+  - Initialized Git with a `.gitignore` for build output. Build verified successfully with zero warnings/errors; app startup, live click-through, DPI, and performance still need runtime verification.
+- **2026-12-12 — Fixed Build Lock and Window Region Startup Crash:**
+  - The first `dotnet run` attempt could not replace `MyNotch.exe` because the existing app process still held it open. After closing that instance, startup exposed an incorrect P/Invoke library for `CreateRectRgn`; changed the import from `user32.dll` to `gdi32.dll`.
+  - Rebuilt and launched successfully from the workspace output. The app process remains running; interactive click-through and DPI behavior still need verification.
 - **2026-12-12 — Initial Scaffold & Settings UI:**
   - Installed `.NET SDK 10.0.405` via `winget`.
   - Created base `MyNotch` project, D3D11/DirectComposition/SkiaSharp renderer, Win32 click-through `NotchWindow`, `TrayIcon`, `ConfigStore`, and WPF `SettingsWindow`.
