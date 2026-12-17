@@ -129,6 +129,10 @@ public sealed class NotchWindow : IDisposable
     private bool _isExpanded;
     private bool _pinnedExpanded;
     private bool _isAnimating;
+    private const double TabTransitionSeconds = 0.17;
+    private NotchTab _previousTab = NotchTab.Music;
+    private long _tabTransitionStartTicks;
+    private bool _tabTransitionActive;
     private bool _trackingMouse;
     private bool _openDelayPending;
     private bool _progressTimerRunning;
@@ -796,10 +800,13 @@ public sealed class NotchWindow : IDisposable
 
     public void SwitchToTab(NotchTab tab)
     {
+        NotchTab previousTab = _activeTab;
+        bool wasExpanded = _isExpanded;
         _activeTab = tab;
         if (!_isExpanded) SetExpanded(true);
         ExpandedStateChanged?.Invoke();
         UpdateProgressTimerState();
+        if (wasExpanded && previousTab != _activeTab) BeginTabTransition(previousTab);
         TriggerHeightAnimation();
         if (!_isAnimating)
         {
@@ -1137,9 +1144,11 @@ public sealed class NotchWindow : IDisposable
                         int curPos = enabledTabs.IndexOf(_activeTab);
                         if (curPos < 0) curPos = 0;
                         int nextPos = ((curPos + (next ? 1 : -1)) % enabledTabs.Count + enabledTabs.Count) % enabledTabs.Count;
+                        NotchTab previousTab = _activeTab;
                         _activeTab = enabledTabs[nextPos];
                         ExpandedStateChanged?.Invoke();
                         UpdateProgressTimerState();
+                        if (previousTab != _activeTab) BeginTabTransition(previousTab);
                         TriggerHeightAnimation();
                         RenderCurrentFrame();
                     }
@@ -1862,6 +1871,19 @@ public sealed class NotchWindow : IDisposable
 
     private void TriggerHeightAnimation() => StartGeometryAnimation(onlyWhenExpanded: true);
 
+    private void BeginTabTransition(NotchTab previousTab)
+    {
+        _previousTab = previousTab;
+        _tabTransitionStartTicks = Stopwatch.GetTimestamp();
+        _tabTransitionActive = true;
+        if (!_isAnimating)
+        {
+            _isAnimating = true;
+            _lastTickTimestamp = Stopwatch.GetTimestamp();
+            CompositionTarget.Rendering += OnCompositionRendering;
+        }
+    }
+
     private void StartGeometryAnimation(bool onlyWhenExpanded = false)
     {
         if (onlyWhenExpanded && !_isExpanded)
@@ -2090,6 +2112,11 @@ public sealed class NotchWindow : IDisposable
         _currentTopMargin = MathF.Max(0f, _currentTopMargin);
         _currentFilletRadius = MathF.Max(0f, _currentFilletRadius);
 
+        if (_tabTransitionActive && (now - _tabTransitionStartTicks) / (double)Stopwatch.Frequency >= TabTransitionSeconds)
+        {
+            _tabTransitionActive = false;
+        }
+
         bool settled =
             IsSpringSettled(_currentW, _velW, targetW, 0.25f, 1.5f) &&
             IsSpringSettled(_currentH, _velH, targetH, 0.25f, 1.5f) &&
@@ -2098,7 +2125,7 @@ public sealed class NotchWindow : IDisposable
             IsSpringSettled(_currentFilletRadius, _velFilletRadius, targetFillet, 0.25f, 1.5f) &&
             IsSpringSettled(_currentExpandProgress, _velExpandProgress, targetExpandProgress, 0.004f, 0.02f);
 
-        if (settled)
+        if (settled && !_tabTransitionActive)
         {
             _currentW = targetW;
             _currentH = targetH;
@@ -2129,6 +2156,9 @@ public sealed class NotchWindow : IDisposable
         UpdateInputRegion(clampedProgress, handleProgress);
 
         float phase = (float)((Stopwatch.GetTimestamp() - _startTimestamp) / (double)Stopwatch.Frequency);
+        float tabProgress = _tabTransitionActive
+            ? Math.Clamp((float)((Stopwatch.GetTimestamp() - _tabTransitionStartTicks) / (double)Stopwatch.Frequency / TabTransitionSeconds), 0f, 1f)
+            : 1f;
 
         var frame = new NotchRenderFrame(
             EffectiveMode,
@@ -2213,7 +2243,9 @@ public sealed class NotchWindow : IDisposable
             _agentScrollOffset,
             DateTime.UtcNow.Ticks < _copiedAgentHookExpiresUtcTicks,
             _openWebHosts,
-            LyricsFontFamily: _config.LyricsFontFamily);
+            LyricsFontFamily: _config.LyricsFontFamily,
+            PreviousTab: _previousTab,
+            TabTransitionProgress: tabProgress);
 
         _hitLayout = _renderer.Render(frame);
     }

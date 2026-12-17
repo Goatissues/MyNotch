@@ -123,7 +123,7 @@ public sealed partial class NotchRenderer
             canvas.DrawText(FitTextWithEllipsis(site.Title, _smallMediumFont, maxW), textL, card.MidY - 2f, SKTextAlign.Left, _smallMediumFont, _textPaint);
 
             _textPaint.Color = frame.TextColor.WithAlpha(subA);
-            canvas.DrawText(FitTextWithEllipsis(host, _smallFont, maxW), textL, card.MidY + 12f, SKTextAlign.Left, _smallFont, _textPaint);
+            canvas.DrawText(FitTextWithEllipsis(ToDisplaySiteHost(host), _smallFont, maxW), textL, card.MidY + 12f, SKTextAlign.Left, _smallFont, _textPaint);
 
             if (frame.OpenWebHosts is not null && frame.OpenWebHosts.Contains(host))
             {
@@ -159,6 +159,31 @@ public sealed partial class NotchRenderer
         canvas.DrawText("Add a site: any page, signed in, one click away.", body.Left + 2f, body.Bottom - 2f, SKTextAlign.Left, _smallFont, _textPaint);
 
         return BuildModuleHitLayout(isInteractive, tabMusic, tabControls, tabNotifications, tabWidgets, paletteToggle, openSettings, dynamicHits);
+    }
+
+    private static readonly string[] SiteLabelPrefixes = { "www.", "mobile.", "m.", "music.", "open.", "en." };
+
+    private static string ToDisplaySiteHost(string host)
+    {
+        string label = host;
+        bool stripped = true;
+        while (stripped)
+        {
+            stripped = false;
+            foreach (string prefix in SiteLabelPrefixes)
+            {
+                if (label.Length > prefix.Length + 3 &&
+                    label.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                    label.IndexOf('.', prefix.Length) > prefix.Length)
+                {
+                    label = label[prefix.Length..];
+                    stripped = true;
+                    break;
+                }
+            }
+        }
+
+        return label;
     }
 
     private void DrawWebSiteBadge(

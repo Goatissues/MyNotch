@@ -353,6 +353,8 @@ public sealed partial class NotchRenderer : IDisposable
     private SKFont _smallMediumFont = null!;
     private SKFont _widgetTitleFont = null!;
     private SKFont _widgetSubFont = null!;
+    private SKFont _notifBodyFont = null!;
+    private static string? _defaultUiFamily;
     private SKFont _bigClockFont = null!;
     private SKTypeface? _lyricSemiBoldTypeface;
     private SKTypeface? _lyricRegularTypeface;
@@ -456,7 +458,7 @@ public sealed partial class NotchRenderer : IDisposable
 
     private void EnsureFonts(string familyName, float musicScale, string? lyricsFamilyName = null)
     {
-        string target = string.IsNullOrWhiteSpace(familyName) ? "Segoe UI" : familyName.Trim();
+        string target = ResolveUiFontFamily(familyName);
         string lyricsTarget = string.IsNullOrWhiteSpace(lyricsFamilyName) ? target : lyricsFamilyName.Trim();
         float scale = Math.Clamp(musicScale, 0.75f, 1.6f);
         if (string.Equals(target, _activeFontFamily, StringComparison.OrdinalIgnoreCase) &&
@@ -478,6 +480,7 @@ public sealed partial class NotchRenderer : IDisposable
         _smallMediumFont?.Dispose();
         _widgetTitleFont?.Dispose();
         _widgetSubFont?.Dispose();
+        _notifBodyFont?.Dispose();
         _bigClockFont?.Dispose();
         _lyricActiveFont?.Dispose();
         _lyricSubFont?.Dispose();
@@ -504,13 +507,14 @@ public sealed partial class NotchRenderer : IDisposable
         _emojiTypeface ??= SKTypeface.FromFamilyName("Segoe UI Emoji") ?? SKFontManager.Default.MatchCharacter(0x1F525);
 
         _compactFont = CreateRendererFont(_semiBoldTypeface, 12f);
-        _headerFont = CreateRendererFont(_boldTypeface, 19f);
+        _headerFont = CreateRendererFont(_semiBoldTypeface, 19f);
         _notifTitleFont = CreateRendererFont(_semiBoldTypeface, 13f);
+        _notifBodyFont = CreateRendererFont(_regularTypeface, 12.5f);
         _subFont = CreateRendererFont(_regularTypeface, 13f);
-        _smallFont = CreateRendererFont(_regularTypeface, 10.5f);
-        _smallMediumFont = CreateRendererFont(_semiBoldTypeface, 10.8f);
+        _smallFont = CreateRendererFont(_regularTypeface, 11.5f);
+        _smallMediumFont = CreateRendererFont(_semiBoldTypeface, 11.2f);
         _widgetTitleFont = CreateRendererFont(_semiBoldTypeface, 13f);
-        _widgetSubFont = CreateRendererFont(_mediumTypeface, 11.8f);
+        _widgetSubFont = CreateRendererFont(_regularTypeface, 12f);
         _bigClockFont = CreateRendererFont(_semiBoldTypeface, 24f);
         _lyricSemiBoldTypeface = SKTypeface.FromFamilyName(
             lyricsTarget,
@@ -518,16 +522,45 @@ public sealed partial class NotchRenderer : IDisposable
         _lyricRegularTypeface = SKTypeface.FromFamilyName(lyricsTarget, SKFontStyle.Normal);
         _lyricActiveFont = CreateRendererFont(_lyricSemiBoldTypeface ?? _semiBoldTypeface, 16f);
         _lyricSubFont = CreateRendererFont(_lyricRegularTypeface ?? _regularTypeface, 12f);
-        _musicTitleFont = CreateRendererFont(_boldTypeface, 20.5f * scale);
+        _musicTitleFont = CreateRendererFont(_semiBoldTypeface, 20.5f * scale);
         _musicArtistFont = CreateRendererFont(_regularTypeface, 13.5f * scale);
         _musicSmallFont = CreateRendererFont(_regularTypeface, 11.5f * scale);
     }
 
+    private static string ResolveUiFontFamily(string? requested)
+    {
+        string name = string.IsNullOrWhiteSpace(requested) ? "Segoe UI" : requested.Trim();
+        if (!string.Equals(name, "Segoe UI", StringComparison.OrdinalIgnoreCase))
+        {
+            return name;
+        }
+
+        if (_defaultUiFamily is null)
+        {
+            string? picked = null;
+            foreach (string candidate in new[] { "Segoe UI Variable", "Segoe UI Variable Text" })
+            {
+                foreach (string installed in SKFontManager.Default.FontFamilies)
+                {
+                    if (string.Equals(installed, candidate, StringComparison.OrdinalIgnoreCase))
+                    {
+                        picked = candidate;
+                        break;
+                    }
+                }
+                if (picked is not null) break;
+            }
+            _defaultUiFamily = picked ?? "Segoe UI";
+        }
+
+        return _defaultUiFamily;
+    }
+
     private static SKFont CreateRendererFont(SKTypeface typeface, float size) => new(typeface, size, 1f, 0f)
     {
-        Edging = (SKFontEdging)1,
+        Edging = SKFontEdging.Antialias,
         Subpixel = true,
-        Hinting = SKFontHinting.None
+        Hinting = SKFontHinting.Slight
     };
 
     public void Resize(int pixelWidth, int pixelHeight)
@@ -2077,6 +2110,10 @@ public sealed partial class NotchRenderer : IDisposable
 
         SKRect tabMusicRect = default, tabControlsRect = default, tabNotificationsRect = default, tabWidgetsRect = default, tabClipboardRect = default, tabDeckRect = default;
         var dynamicHits = new List<NotchDynamicHit>(24);
+        bool tabMoving = frame.TabTransitionProgress < 1f && frame.PreviousTab != frame.ActiveTab;
+        float tabEase = 1f - MathF.Pow(1f - Math.Clamp(frame.TabTransitionProgress, 0f, 1f), 3f);
+        SKRect activeTabRect = default, previousTabRect = default;
+        SKColor activeTabAccent = frame.AccentColor;
 
         for (int i = 0; i < tabs.Count; i++)
         {
@@ -2086,7 +2123,16 @@ public sealed partial class NotchRenderer : IDisposable
             bool isActive = frame.ActiveTab == t.Tab;
             bool isHovered = frame.HoveredControl == t.Ctrl;
 
-            DrawCenteredLucideTabIcon(canvas, r, t.LucideIcon, isActive, isHovered, t.Accent, frame.TextColor, alphaFactor, t.Badge, t.LiveDot);
+            DrawCenteredLucideTabIcon(canvas, r, t.LucideIcon, isActive, isHovered, t.Accent, frame.TextColor, alphaFactor, t.Badge, t.LiveDot, drawIndicator: !tabMoving);
+            if (isActive)
+            {
+                activeTabRect = r;
+                activeTabAccent = t.Accent;
+            }
+            if (t.Tab == frame.PreviousTab)
+            {
+                previousTabRect = r;
+            }
 
             switch (t.Tab)
             {
@@ -2098,6 +2144,15 @@ public sealed partial class NotchRenderer : IDisposable
                 case NotchTab.Deck: tabDeckRect = r; break;
             }
             dynamicHits.Add(new NotchDynamicHit(r, t.Ctrl));
+        }
+
+        if (tabMoving && activeTabRect != default)
+        {
+            float fromX = previousTabRect != default ? previousTabRect.MidX : activeTabRect.MidX;
+            float glideX = fromX + (activeTabRect.MidX - fromX) * tabEase;
+            var glide = new SKRect(glideX - 1.4f, activeTabRect.Bottom - 2.2f, glideX + 1.4f, activeTabRect.Bottom + 0.6f);
+            _dotPaint.Color = activeTabAccent.WithAlpha((byte)(255 * alphaFactor));
+            canvas.DrawRoundRect(glide, 0.7f, 0.7f, _dotPaint);
         }
 
         float dividerX = barStart + tabs.Count * iconBtnSize + MathF.Max(0, tabs.Count - 1) * stepGap + 2f;
@@ -2123,115 +2178,132 @@ public sealed partial class NotchRenderer : IDisposable
             return layout with { DynamicHits = merged, TabClipboard = clipRect, TabDeck = deckRect };
         }
 
-        if (frame.ActiveTab == NotchTab.Web)
+        NotchHitLayout DispatchActiveTabBody()
         {
-            return DrawWebTab(canvas, bodyRect, frame, alphaFactor, isInteractive, tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, paletteRect, settingsRect, dynamicHits)
-                with { TabClipboard = tabClipboardRect, TabDeck = tabDeckRect };
-        }
+            if (frame.ActiveTab == NotchTab.Web)
+            {
+                return DrawWebTab(canvas, bodyRect, frame, alphaFactor, isInteractive, tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, paletteRect, settingsRect, dynamicHits)
+                    with { TabClipboard = tabClipboardRect, TabDeck = tabDeckRect };
+            }
 
-        if (frame.ActiveTab == NotchTab.Agents)
-        {
-            return DrawAgentsTab(canvas, bodyRect, frame, alphaFactor, isInteractive, tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, paletteRect, settingsRect, dynamicHits)
-                with { TabClipboard = tabClipboardRect, TabDeck = tabDeckRect };
-        }
+            if (frame.ActiveTab == NotchTab.Agents)
+            {
+                return DrawAgentsTab(canvas, bodyRect, frame, alphaFactor, isInteractive, tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, paletteRect, settingsRect, dynamicHits)
+                    with { TabClipboard = tabClipboardRect, TabDeck = tabDeckRect };
+            }
 
-        if (frame.ActiveTab == NotchTab.Shelf)
-        {
-            return DrawShelfTab(canvas, bodyRect, frame, alphaFactor, isInteractive, tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, paletteRect, settingsRect, dynamicHits)
-                with { TabClipboard = tabClipboardRect, TabDeck = tabDeckRect };
-        }
+            if (frame.ActiveTab == NotchTab.Shelf)
+            {
+                return DrawShelfTab(canvas, bodyRect, frame, alphaFactor, isInteractive, tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, paletteRect, settingsRect, dynamicHits)
+                    with { TabClipboard = tabClipboardRect, TabDeck = tabDeckRect };
+            }
 
-        if (frame.ActiveTab == NotchTab.Clipboard)
-        {
-            return DrawClipboardTab(canvas, bodyRect, frame, alphaFactor, isInteractive, tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, paletteRect, settingsRect, dynamicHits)
-                with { TabClipboard = tabClipboardRect, TabDeck = tabDeckRect };
-        }
+            if (frame.ActiveTab == NotchTab.Clipboard)
+            {
+                return DrawClipboardTab(canvas, bodyRect, frame, alphaFactor, isInteractive, tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, paletteRect, settingsRect, dynamicHits)
+                    with { TabClipboard = tabClipboardRect, TabDeck = tabDeckRect };
+            }
 
-        if (frame.ActiveTab == NotchTab.Launcher)
-        {
-            return DrawLauncherTab(canvas, bodyRect, frame, alphaFactor, isInteractive, tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, paletteRect, settingsRect, dynamicHits)
-                with { TabClipboard = tabClipboardRect, TabDeck = tabDeckRect };
-        }
+            if (frame.ActiveTab == NotchTab.Launcher)
+            {
+                return DrawLauncherTab(canvas, bodyRect, frame, alphaFactor, isInteractive, tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, paletteRect, settingsRect, dynamicHits)
+                    with { TabClipboard = tabClipboardRect, TabDeck = tabDeckRect };
+            }
 
-        if (frame.ActiveTab == NotchTab.Calls)
-        {
-            return DrawCallsTab(canvas, bodyRect, frame, alphaFactor, isInteractive, tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, paletteRect, settingsRect, dynamicHits)
-                with { TabClipboard = tabClipboardRect, TabDeck = tabDeckRect };
-        }
+            if (frame.ActiveTab == NotchTab.Calls)
+            {
+                return DrawCallsTab(canvas, bodyRect, frame, alphaFactor, isInteractive, tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, paletteRect, settingsRect, dynamicHits)
+                    with { TabClipboard = tabClipboardRect, TabDeck = tabDeckRect };
+            }
 
-        if (frame.ActiveTab == NotchTab.Deck)
-        {
-            return DrawDeckTab(canvas, bodyRect, frame, alphaFactor, isInteractive, tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, paletteRect, settingsRect, dynamicHits)
-                with { TabClipboard = tabClipboardRect, TabDeck = tabDeckRect };
-        }
+            if (frame.ActiveTab == NotchTab.Deck)
+            {
+                return DrawDeckTab(canvas, bodyRect, frame, alphaFactor, isInteractive, tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, paletteRect, settingsRect, dynamicHits)
+                    with { TabClipboard = tabClipboardRect, TabDeck = tabDeckRect };
+            }
 
-        if (frame.ActiveTab == NotchTab.Controls)
-        {
+            if (frame.ActiveTab == NotchTab.Controls)
+            {
+                return MergeTabHits(
+                    DrawControlsTab(canvas, bodyRect, frame, alphaFactor, isInteractive, tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, paletteRect, settingsRect),
+                    dynamicHits, tabClipboardRect, tabDeckRect);
+            }
+
+            if (frame.ActiveTab == NotchTab.Notifications)
+            {
+                return MergeTabHits(
+                    DrawNotificationsTab(canvas, bodyRect, frame, alphaFactor, isInteractive, tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, paletteRect, settingsRect),
+                    dynamicHits, tabClipboardRect, tabDeckRect);
+            }
+
+            if (frame.ActiveTab == NotchTab.Widgets)
+            {
+                IReadOnlyList<NotchDynamicHit> widgetHits = DrawWidgetsTab(canvas, bodyRect, frame, alphaFactor);
+                var merged = new List<NotchDynamicHit>(widgetHits.Count + dynamicHits.Count);
+                merged.AddRange(widgetHits);
+                merged.AddRange(dynamicHits);
+                return new NotchHitLayout(
+                    IsInteractive: isInteractive,
+                    TabMusic: tabMusicRect,
+                    TabControls: tabControlsRect,
+                    TabNotifications: tabNotificationsRect,
+                    TabStatus: tabWidgetsRect,
+                    LyricsToggle: default,
+                    PaletteToggle: paletteRect,
+                    OpenSettings: settingsRect,
+                    QuickToggleMode: default,
+                    PreviousButton: default, PlayPauseButton: default, NextButton: default, ProgressTrack: default, ProgressHitBox: default,
+                    VolumeMuteButton: default, VolumeTrack: default, VolumeHitBox: default, BrightnessTrack: default, BrightnessHitBox: default,
+                    OutputDeviceButton: default, WifiButton: default, BluetoothButton: default, DndButton: default, PowerModeButton: default,
+                    QuickRemind5mButton: default, QuickRemind15mButton: default, QuickRemind30mButton: default, ClearAllButton: default,
+                    DynamicHits: merged,
+                    TabClipboard: tabClipboardRect,
+                    TabDeck: tabDeckRect);
+            }
+
+            if (!media.HasSession)
+            {
+                DrawExpandedEmptyMusic(canvas, bodyRect, frame, alphaFactor);
+                return new NotchHitLayout(
+                    IsInteractive: isInteractive,
+                    TabMusic: tabMusicRect,
+                    TabControls: tabControlsRect,
+                    TabNotifications: tabNotificationsRect,
+                    TabStatus: tabWidgetsRect,
+                    LyricsToggle: lyricsRect,
+                    PaletteToggle: paletteRect,
+                    OpenSettings: settingsRect,
+                    QuickToggleMode: default,
+                    PreviousButton: default, PlayPauseButton: default, NextButton: default, ProgressTrack: default, ProgressHitBox: default,
+                    VolumeMuteButton: default, VolumeTrack: default, VolumeHitBox: default, BrightnessTrack: default, BrightnessHitBox: default,
+                    OutputDeviceButton: default, WifiButton: default, BluetoothButton: default, DndButton: default, PowerModeButton: default,
+                    QuickRemind5mButton: default, QuickRemind15mButton: default, QuickRemind30mButton: default, ClearAllButton: default,
+                    DynamicHits: dynamicHits,
+                    TabClipboard: tabClipboardRect,
+                    TabDeck: tabDeckRect);
+            }
+
             return MergeTabHits(
-                DrawControlsTab(canvas, bodyRect, frame, alphaFactor, isInteractive, tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, paletteRect, settingsRect),
+                DrawExpandedNowPlaying(
+                    canvas, bodyRect, frame, media, alphaFactor, isInteractive,
+                    tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, lyricsRect, paletteRect, settingsRect,
+                    includeInlineLyrics: frame.ShowLyrics && frame.EnableSyncedLyrics),
                 dynamicHits, tabClipboardRect, tabDeckRect);
         }
 
-        if (frame.ActiveTab == NotchTab.Notifications)
+        if (!tabMoving)
         {
-            return MergeTabHits(
-                DrawNotificationsTab(canvas, bodyRect, frame, alphaFactor, isInteractive, tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, paletteRect, settingsRect),
-                dynamicHits, tabClipboardRect, tabDeckRect);
+            return DispatchActiveTabBody();
         }
 
-        if (frame.ActiveTab == NotchTab.Widgets)
-        {
-            IReadOnlyList<NotchDynamicHit> widgetHits = DrawWidgetsTab(canvas, bodyRect, frame, alphaFactor);
-            var merged = new List<NotchDynamicHit>(widgetHits.Count + dynamicHits.Count);
-            merged.AddRange(widgetHits);
-            merged.AddRange(dynamicHits);
-            return new NotchHitLayout(
-                IsInteractive: isInteractive,
-                TabMusic: tabMusicRect,
-                TabControls: tabControlsRect,
-                TabNotifications: tabNotificationsRect,
-                TabStatus: tabWidgetsRect,
-                LyricsToggle: default,
-                PaletteToggle: paletteRect,
-                OpenSettings: settingsRect,
-                QuickToggleMode: default,
-                PreviousButton: default, PlayPauseButton: default, NextButton: default, ProgressTrack: default, ProgressHitBox: default,
-                VolumeMuteButton: default, VolumeTrack: default, VolumeHitBox: default, BrightnessTrack: default, BrightnessHitBox: default,
-                OutputDeviceButton: default, WifiButton: default, BluetoothButton: default, DndButton: default, PowerModeButton: default,
-                QuickRemind5mButton: default, QuickRemind15mButton: default, QuickRemind30mButton: default, ClearAllButton: default,
-                DynamicHits: merged,
-                TabClipboard: tabClipboardRect,
-                TabDeck: tabDeckRect);
-        }
-
-        if (!media.HasSession)
-        {
-            DrawExpandedEmptyMusic(canvas, bodyRect, frame, alphaFactor);
-            return new NotchHitLayout(
-                IsInteractive: isInteractive,
-                TabMusic: tabMusicRect,
-                TabControls: tabControlsRect,
-                TabNotifications: tabNotificationsRect,
-                TabStatus: tabWidgetsRect,
-                LyricsToggle: lyricsRect,
-                PaletteToggle: paletteRect,
-                OpenSettings: settingsRect,
-                QuickToggleMode: default,
-                PreviousButton: default, PlayPauseButton: default, NextButton: default, ProgressTrack: default, ProgressHitBox: default,
-                VolumeMuteButton: default, VolumeTrack: default, VolumeHitBox: default, BrightnessTrack: default, BrightnessHitBox: default,
-                OutputDeviceButton: default, WifiButton: default, BluetoothButton: default, DndButton: default, PowerModeButton: default,
-                QuickRemind5mButton: default, QuickRemind15mButton: default, QuickRemind30mButton: default, ClearAllButton: default,
-                DynamicHits: dynamicHits,
-                TabClipboard: tabClipboardRect,
-                TabDeck: tabDeckRect);
-        }
-
-        return MergeTabHits(
-            DrawExpandedNowPlaying(
-                canvas, bodyRect, frame, media, alphaFactor, isInteractive,
-                tabMusicRect, tabControlsRect, tabNotificationsRect, tabWidgetsRect, lyricsRect, paletteRect, settingsRect,
-                includeInlineLyrics: frame.ShowLyrics && frame.EnableSyncedLyrics),
-            dynamicHits, tabClipboardRect, tabDeckRect);
+        canvas.Save();
+        canvas.Translate(0f, (1f - tabEase) * 6f);
+        _transitionLayerPaint.Color = new SKColor(255, 255, 255, (byte)(255 * tabEase));
+        canvas.SaveLayer(_transitionLayerPaint);
+        NotchHitLayout tabLayout = DispatchActiveTabBody();
+        canvas.Restore();
+        canvas.Restore();
+        return tabLayout;
     }
 
     private static class Lucide
@@ -2284,7 +2356,8 @@ public sealed partial class NotchRenderer : IDisposable
         SKColor textColor,
         float alphaFactor,
         int badgeCount = 0,
-        bool liveGreenDot = false)
+        bool liveGreenDot = false,
+        bool drawIndicator = true)
     {
         if (hovered)
         {
@@ -2307,7 +2380,7 @@ public sealed partial class NotchRenderer : IDisposable
             canvas.DrawCircle(bounds.Right - 3.2f, bounds.Top + 3.2f, 1.7f, _dotPaint);
         }
 
-        if (active)
+        if (active && drawIndicator)
         {
             var indicator = new SKRect(bounds.MidX - 1.4f, bounds.Bottom - 2.2f, bounds.MidX + 1.4f, bounds.Bottom + 0.6f);
             _dotPaint.Color = accent.WithAlpha((byte)(255 * alphaFactor));
@@ -3808,7 +3881,7 @@ public sealed partial class NotchRenderer : IDisposable
 
         SKColor primaryInk = isLight ? textColor : new SKColor(235, 235, 245);
         byte titleA = (byte)((active ? 246 : 228) * alphaFactor);
-        byte subA = (byte)((active ? 168 : 126) * alphaFactor);
+        byte subA = (byte)((active ? 200 : 160) * alphaFactor);
         float padX = compactTile ? 10.5f : 12.5f;
         float maxW = MathF.Max(20f, rect.Width - padX * 2f);
         float titleY = compactTile ? MathF.Max(rect.Top + 36f, rect.Bottom - 19f) : rect.Top + 54f;
@@ -4454,7 +4527,7 @@ public sealed partial class NotchRenderer : IDisposable
         {
             float maxBodyW = MathF.Max(20f, rightEdge - textLeft);
             _textPaint.Color = textColor.WithAlpha(bodyAlpha);
-            DrawTextWithFallback(canvas, FitTextWithEllipsis(body, _compactFont, maxBodyW), textLeft, bodyY, SKTextAlign.Left, _compactFont, _textPaint);
+            DrawTextWithFallback(canvas, FitTextWithEllipsis(body, _notifBodyFont, maxBodyW), textLeft, bodyY, SKTextAlign.Left, _notifBodyFont, _textPaint);
         }
     }
 
@@ -5759,6 +5832,7 @@ public sealed partial class NotchRenderer : IDisposable
         _smallMediumFont.Dispose();
         _widgetTitleFont.Dispose();
         _widgetSubFont.Dispose();
+        _notifBodyFont.Dispose();
         _smallFont.Dispose();
         _subFont.Dispose();
         _headerFont.Dispose();
@@ -5861,7 +5935,9 @@ public readonly record struct NotchRenderFrame(
     int AgentScrollOffset = 0,
     bool CopiedAgentHook = false,
     IReadOnlySet<string>? OpenWebHosts = null,
-    string LyricsFontFamily = "")
+    string LyricsFontFamily = "",
+    NotchTab PreviousTab = NotchTab.Music,
+    float TabTransitionProgress = 1f)
 {
     public bool IsAlertBannerActive =>
         ExpandProgress < 0.25f &&
