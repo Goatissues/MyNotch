@@ -177,9 +177,27 @@
             <Setter Property="Margin" Value="0,12" />
         </Style>
 
-        <Style x:Key="LockLinkPill" TargetType="Button">
+        <SolidColorBrush x:Key="LockInkBrush" Color="#0B0D12" />
+        <SolidColorBrush x:Key="LockSolidHoverBrush" Color="#E2E6EE" />
+        <SolidColorBrush x:Key="LockSolidPressBrush" Color="#C9CFDB" />
+
+        <Style x:Key="LockTile" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource LockCardBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LockBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="13" />
+            <Setter Property="Padding" Value="16,14" />
+        </Style>
+
+        <Style x:Key="LockTileBody" TargetType="TextBlock" BasedOn="{StaticResource LockBody}">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Margin" Value="0,6,0,0" />
+        </Style>
+
+        <Style x:Key="LockGhostButton" TargetType="Button">
             <Setter Property="Foreground" Value="{StaticResource LockTextBrush}" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -188,19 +206,75 @@
                                 Background="{StaticResource LockChipBrush}"
                                 BorderBrush="{StaticResource LockChipBorderBrush}"
                                 BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="16,8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource LockHoverBrush}" />
+                                <Setter TargetName="Bd" Property="Effect" Value="{StaticResource LockLiftShadow}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource LockPressBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="LockSolidButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource LockInkBrush}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{StaticResource LockTextBrush}"
+                                CornerRadius="10"
+                                Padding="16,8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource LockSolidHoverBrush}" />
+                                <Setter TargetName="Bd" Property="Effect" Value="{StaticResource LockLiftShadow}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource LockSolidPressBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="LockRowButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource LockTextBrush}" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="Transparent"
                                 CornerRadius="12"
-                                Padding="14,11">
+                                Padding="10,10,0,10">
                             <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{StaticResource LockHoverBrush}" />
                                 <Setter TargetName="Bd" Property="Effect" Value="{StaticResource LockLiftShadow}" />
-                                <Setter TargetName="Bd" Property="Margin" Value="0,-2,0,2" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{StaticResource LockPressBrush}" />
-                                <Setter TargetName="Bd" Property="Margin" Value="0" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -385,8 +459,8 @@
                                 </Grid.ColumnDefinitions>
                                 <Border x:Name="ActiveBar"
                                         Grid.Column="0"
-                                        Width="2.5"
-                                        Height="15"
+                                        Width="3"
+                                        Height="14"
                                         CornerRadius="1.5"
                                         Background="Transparent"
                                         HorizontalAlignment="Left"
@@ -419,7 +493,6 @@
                                 <Setter TargetName="ActiveBar" Property="Background" Value="{DynamicResource UiAccentBrush}" />
                                 <Setter TargetName="NavIcon" Property="Stroke" Value="{DynamicResource TextPrimaryBrush}" />
                                 <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-                                <Setter Property="FontWeight" Value="SemiBold" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -984,7 +1057,8 @@
                             <TextBlock Text="MyNotch" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
                             <Border Background="#18FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1"
                                     CornerRadius="5" Padding="5.5,1" Margin="7,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="BETA" FontSize="9.5" FontWeight="SemiBold"
+                                <TextBlock x:Name="SidebarVersionText" Text="v" FontSize="9.5" FontWeight="SemiBold"
+                                           FontFamily="Cascadia Mono, Consolas, Segoe UI"
                                            Foreground="{DynamicResource TextSecondaryBrush}" />
                             </Border>
                         </StackPanel>
@@ -2591,116 +2665,225 @@
                         <!-- PAGE 6: ABOUT -->
                         <StackPanel x:Name="PageAbout" Visibility="Collapsed">
                             <Border Style="{StaticResource LockCard}" Padding="20,18">
-                                <StackPanel>
-                                    <TextBlock Text="MyNotch" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource LockTextBrush}" />
-                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                        <Border Background="{StaticResource LockChipBrush}"
-                                                BorderBrush="{StaticResource LockChipBorderBrush}"
-                                                BorderThickness="1"
-                                                CornerRadius="8"
-                                                Padding="8,2">
-                                            <TextBlock x:Name="AboutVersionText"
-                                                       Text="v"
-                                                       FontFamily="Cascadia Mono, Consolas, Segoe UI"
-                                                       FontSize="11.5"
-                                                       Foreground="{StaticResource LockTextBrush}" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Width="44" Height="44" CornerRadius="12" Background="#0A0B0F"
+                                                BorderBrush="#32FFFFFF" BorderThickness="1" Margin="0,0,14,0">
+                                            <Viewbox Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <Canvas Width="12" Height="12">
+                                                    <Rectangle Canvas.Left="1" Canvas.Top="1.5" Width="2" Height="9" Fill="#F4F4F6" />
+                                                    <Rectangle Canvas.Left="3" Canvas.Top="3.5" Width="2" Height="2" Fill="#F4F4F6" />
+                                                    <Rectangle Canvas.Left="5" Canvas.Top="5.5" Width="2" Height="2" Fill="#F4F4F6" />
+                                                    <Rectangle Canvas.Left="7" Canvas.Top="3.5" Width="2" Height="2" Fill="#F4F4F6" />
+                                                    <Rectangle Canvas.Left="9" Canvas.Top="1.5" Width="2" Height="6.5" Fill="#F4F4F6" />
+                                                    <Rectangle Canvas.Left="9" Canvas.Top="8.8" Width="2" Height="2" Fill="#8B93FF" />
+                                                </Canvas>
+                                            </Viewbox>
                                         </Border>
-                                        <TextBlock Text="Built by Goatissues" Style="{StaticResource LockBody}" VerticalAlignment="Center" Margin="12,0,0,0" />
+
+                                        <StackPanel VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="MyNotch" FontSize="22" FontWeight="Bold" Foreground="{StaticResource LockTextBrush}" />
+                                                <Border Background="{StaticResource LockChipBrush}"
+                                                        BorderBrush="{StaticResource LockChipBorderBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="6"
+                                                        Padding="7,2"
+                                                        Margin="10,0,0,0"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock x:Name="AboutVersionText"
+                                                               Text="v"
+                                                               FontFamily="Cascadia Mono, Consolas, Segoe UI"
+                                                               FontSize="11"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{StaticResource LockTextBrush}" />
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock Text="Native Dynamic Island, Optical Glass &amp; PC Deck for Windows — built by Goatissues."
+                                                       Style="{StaticResource LockBody}"
+                                                       TextWrapping="Wrap"
+                                                       MaxWidth="440"
+                                                       Margin="0,6,0,0" />
+                                            <TextBlock x:Name="AboutUpdateStatusText"
+                                                       Style="{StaticResource LockBody}"
+                                                       TextWrapping="Wrap"
+                                                       MaxWidth="440"
+                                                       Visibility="Collapsed"
+                                                       Margin="0,8,0,0" />
+                                        </StackPanel>
                                     </StackPanel>
-                                </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                                        <Button x:Name="AboutCheckUpdatesBtn"
+                                                Content="Check for Updates"
+                                                Style="{StaticResource LockSolidButton}"
+                                                Margin="0,0,8,0"
+                                                Click="AboutCheckUpdatesClicked" />
+                                        <Button Content="GitHub"
+                                                Style="{StaticResource LockGhostButton}"
+                                                Tag="https://github.com/Goatissues/MyNotch"
+                                                Click="OpenExternalLinkClicked" />
+                                    </StackPanel>
+                                </Grid>
                             </Border>
 
-                            <TextBlock Text="ABOUT THE PROJECT" Style="{StaticResource LockLabel}" Margin="2,4,0,8" />
-                            <Border Style="{StaticResource LockCard}">
-                                <TextBlock Style="{StaticResource LockBody}"
-                                           Text="MyNotch began as a personal project to build a notch around custom workflows. It is an independent, free alternative with no paywall. PC Deck brings phone control to your desk, the File Shelf keeps your files across reboots, and Agents and native Windows controls sit alongside them." />
-                            </Border>
-
-                            <TextBlock Text="CONNECT" Style="{StaticResource LockLabel}" />
-                            <Border Style="{StaticResource LockCard}">
+                            <TextBlock Text="ABOUT MYNOTCH" Style="{StaticResource LockLabel}" />
+                            <Border Style="{StaticResource LockCard}" Padding="20,18">
                                 <StackPanel>
-                                    <Grid Margin="0,0,0,8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <Button Style="{StaticResource LockLinkPill}"
-                                                Tag="https://discord.com/users/1384157864511279135"
-                                                Click="OpenSocialLinkClicked">
-                                            <Button.Content>
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <Path Data="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"
-                                                          Width="16" Height="16" Stretch="Uniform"
-                                                          Fill="{StaticResource LockTextBrush}"
-                                                          VerticalAlignment="Center" Margin="0,0,12,0" />
-                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                        <TextBlock Text="Discord" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource LockTextBrush}" />
-                                                        <TextBlock Text="Message on Discord" Style="{StaticResource LockBody}" FontSize="11.5" />
-                                                    </StackPanel>
-                                                </Grid>
-                                            </Button.Content>
-                                        </Button>
-                                        <Button Grid.Column="1"
-                                                Style="{StaticResource LockIconButton}"
-                                                Margin="8,0,0,0"
-                                                ToolTip="Copy Discord link"
-                                                Tag="https://discord.com/users/1384157864511279135"
-                                                Click="CopySocialLinkClicked">
-                                            <Path Data="M 9 9 H 18 V 18 H 9 Z M 6 15 H 5 V 5 H 15 V 6"
-                                                  Width="16" Height="16" Stretch="Uniform"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                                  StrokeThickness="1.5"
-                                                  StrokeLineJoin="Round"
-                                                  StrokeStartLineCap="Round"
-                                                  StrokeEndLineCap="Round" />
-                                        </Button>
-                                    </Grid>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <Button Style="{StaticResource LockLinkPill}"
-                                                Tag="https://x.com/Goat_issues"
-                                                Click="OpenSocialLinkClicked">
-                                            <Button.Content>
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <Path Data="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"
-                                                          Width="16" Height="16" Stretch="Uniform"
-                                                          Fill="{StaticResource LockTextBrush}"
-                                                          VerticalAlignment="Center" Margin="0,0,12,0" />
-                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                        <TextBlock Text="X" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource LockTextBrush}" />
-                                                        <TextBlock Text="@Goat_issues" Style="{StaticResource LockBody}" FontSize="11.5" />
-                                                    </StackPanel>
-                                                </Grid>
-                                            </Button.Content>
-                                        </Button>
-                                        <Button Grid.Column="1"
-                                                Style="{StaticResource LockIconButton}"
-                                                Margin="8,0,0,0"
-                                                ToolTip="Copy X link"
-                                                Tag="https://x.com/Goat_issues"
-                                                Click="CopySocialLinkClicked">
-                                            <Path Data="M 9 9 H 18 V 18 H 9 Z M 6 15 H 5 V 5 H 15 V 6"
-                                                  Width="16" Height="16" Stretch="Uniform"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                                  StrokeThickness="1.5"
-                                                  StrokeLineJoin="Round"
-                                                  StrokeStartLineCap="Round"
-                                                  StrokeEndLineCap="Round" />
-                                        </Button>
-                                    </Grid>
+                                    <TextBlock Text="MyNotch isn't a clone of NotchPixel. It started out of necessity, as a free and independently engineered Windows alternative built to support real custom workflows without a paywall."
+                                               Style="{StaticResource LockBody}"
+                                               FontSize="13"
+                                               LineHeight="20"
+                                               Foreground="{StaticResource LockTextBrush}" />
+                                    <TextBlock Text="Under the hood it is native C# on .NET 10, with SkiaSharp GPU rendering, DirectComposition and DXGI for optical glass, and a unified local Wi-Fi PC Deck with a persistent File Shelf. An AI Agents status HUD and native volume and quick controls run alongside it, with no analytics or telemetry."
+                                               Style="{StaticResource LockBody}"
+                                               FontSize="13"
+                                               LineHeight="20"
+                                               Margin="0,12,0,0" />
                                 </StackPanel>
                             </Border>
+
+                            <TextBlock Text="HIGHLIGHTS" Style="{StaticResource LockLabel}" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource LockTile}" Margin="0,0,6,10">
+                                    <StackPanel>
+                                        <TextBlock Text="Native Performance" Style="{StaticResource LockTitle}" />
+                                        <TextBlock Text="C# .NET 10, SkiaSharp and DirectComposition, with idle memory trimming." Style="{StaticResource LockTileBody}" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Row="0" Grid.Column="1" Style="{StaticResource LockTile}" Margin="6,0,0,10">
+                                    <StackPanel>
+                                        <TextBlock Text="100% Local &amp; Private" Style="{StaticResource LockTitle}" />
+                                        <TextBlock Text="No cloud accounts and no telemetry. PC Deck and File Shelf stay on your Wi-Fi. Optional weather and update checks are the only outbound requests." Style="{StaticResource LockTileBody}" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource LockTile}" Margin="0,0,6,0">
+                                    <StackPanel>
+                                        <TextBlock Text="Crafted for Windows" Style="{StaticResource LockTitle}" />
+                                        <TextBlock Text="Island and Notch modes, native volume bar takeover, a game strip, and smart screenshots." Style="{StaticResource LockTileBody}" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource LockTile}" Margin="6,0,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="Free Forever" Style="{StaticResource LockTitle}" />
+                                        <TextBlock Text="No subscriptions or paywalled themes. Built and maintained by Goatissues." Style="{StaticResource LockTileBody}" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <TextBlock Text="CONNECT &amp; WORKS" Style="{StaticResource LockLabel}" />
+                            <Grid>
+                                <Button Style="{StaticResource LockRowButton}" Tag="https://discord.com/users/1384157864511279135" Click="OpenExternalLinkClicked">
+                                    <Button.Content>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="44" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="36" Height="36" CornerRadius="9" Background="#5865F2" Margin="0,0,14,0">
+                                                <Path Data="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z" Width="18" Height="18" Stretch="Uniform" Fill="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="Discord" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource LockTextBrush}" />
+                                                <TextBlock Text="Message Goatissues" Style="{StaticResource LockBody}" FontSize="12" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                            <Path Grid.Column="2" Data="M 7 17 L 17 7 M 9 7 H 17 V 15" Width="12" Height="12" Stretch="Uniform"
+                                                  Stroke="{StaticResource LockMutedBrush}" StrokeThickness="1.5"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                  Margin="0,0,12,0" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Button.Content>
+                                </Button>
+                                <Button Style="{StaticResource LockIconButton}" Width="30" Height="30" HorizontalAlignment="Right" Margin="0,0,10,0"
+                                        ToolTip="Copy Discord link" Tag="https://discord.com/users/1384157864511279135" Click="CopySocialLinkClicked">
+                                    <Path Data="M 9 9 H 18 V 18 H 9 Z M 6 15 H 5 V 5 H 15 V 6" Width="14" Height="14" Stretch="Uniform"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5"
+                                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                </Button>
+                            </Grid>
+                            <Border Height="1" Background="{StaticResource LockBorderBrush}" Margin="14,0" />
+
+                            <Grid>
+                                <Button Style="{StaticResource LockRowButton}" Tag="https://x.com/Goat_issues" Click="OpenExternalLinkClicked">
+                                    <Button.Content>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="44" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="36" Height="36" CornerRadius="9" Background="#000000" BorderBrush="#2E323C" BorderThickness="1" Margin="0,0,14,0">
+                                                <Path Data="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z" Width="16" Height="16" Stretch="Uniform" Fill="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="X (Twitter)" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource LockTextBrush}" />
+                                                <TextBlock Text="@Goat_issues" Style="{StaticResource LockBody}" FontSize="12" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                            <Path Grid.Column="2" Data="M 7 17 L 17 7 M 9 7 H 17 V 15" Width="12" Height="12" Stretch="Uniform"
+                                                  Stroke="{StaticResource LockMutedBrush}" StrokeThickness="1.5"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                  Margin="0,0,12,0" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Button.Content>
+                                </Button>
+                                <Button Style="{StaticResource LockIconButton}" Width="30" Height="30" HorizontalAlignment="Right" Margin="0,0,10,0"
+                                        ToolTip="Copy X link" Tag="https://x.com/Goat_issues" Click="CopySocialLinkClicked">
+                                    <Path Data="M 9 9 H 18 V 18 H 9 Z M 6 15 H 5 V 5 H 15 V 6" Width="14" Height="14" Stretch="Uniform"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5"
+                                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                </Button>
+                            </Grid>
+                            <Border Height="1" Background="{StaticResource LockBorderBrush}" Margin="14,0" />
+
+                            <Grid>
+                                <Button Style="{StaticResource LockRowButton}" Tag="https://github.com/Goatissues" Click="OpenExternalLinkClicked">
+                                    <Button.Content>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="44" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="36" Height="36" CornerRadius="9" Background="#181717" BorderBrush="#2E323C" BorderThickness="1" Margin="0,0,14,0">
+                                                <Path Data="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"
+                                                      Width="18" Height="18" Stretch="Uniform" Fill="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="GitHub — Works &amp; Releases" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource LockTextBrush}" />
+                                                <TextBlock Text="github.com/Goatissues" Style="{StaticResource LockBody}" FontSize="12" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                            <Path Grid.Column="2" Data="M 7 17 L 17 7 M 9 7 H 17 V 15" Width="12" Height="12" Stretch="Uniform"
+                                                  Stroke="{StaticResource LockMutedBrush}" StrokeThickness="1.5"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                  Margin="0,0,12,0" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Button.Content>
+                                </Button>
+                                <Button Style="{StaticResource LockIconButton}" Width="30" Height="30" HorizontalAlignment="Right" Margin="0,0,10,0"
+                                        ToolTip="Copy GitHub link" Tag="https://github.com/Goatissues" Click="CopySocialLinkClicked">
+                                    <Path Data="M 9 9 H 18 V 18 H 9 Z M 6 15 H 5 V 5 H 15 V 6" Width="14" Height="14" Stretch="Uniform"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5"
+                                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                </Button>
+                            </Grid>
 
                             <TextBlock x:Name="AboutStatusText"
                                        Style="{StaticResource LockBody}"

@@ -68,6 +68,9 @@ public partial class SettingsWindow : Window
     {
         _isLoadingUi = true;
         InitializeComponent();
+        string appVersion = $"v{UpdateService.NormalizeVersionString(AppRegistrationService.GetCurrentVersion())}";
+        SidebarVersionText.Text = appVersion;
+        AboutVersionText.Text = appVersion;
 
         _originalConfig = currentConfig.Clone();
         _workingConfig = currentConfig.Clone();
@@ -132,7 +135,6 @@ public partial class SettingsWindow : Window
             PopulateComboBoxes();
             LoadConfigIntoUi(_workingConfig);
             UpdateVersionTitle.Text = $"MyNotch v{UpdateService.NormalizeVersionString(AppRegistrationService.GetCurrentVersion())}";
-            AboutVersionText.Text = $"v{UpdateService.NormalizeVersionString(AppRegistrationService.GetCurrentVersion())}";
             ApplyAdaptiveWindowTheme(_workingConfig);
             UpdateWindowBrandIcon(_workingConfig.AccentColor);
             _initialUiReady = true;
@@ -1173,7 +1175,7 @@ public partial class SettingsWindow : Window
         SettingsScrollViewer.ScrollToTop();
     }
 
-    private void OpenSocialLinkClicked(object sender, RoutedEventArgs e)
+    private void OpenExternalLinkClicked(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string url })
         {
@@ -1212,6 +1214,29 @@ public partial class SettingsWindow : Window
         }
 
         AboutStatusText.Visibility = Visibility.Visible;
+    }
+
+    private async void AboutCheckUpdatesClicked(object sender, RoutedEventArgs e)
+    {
+        AboutCheckUpdatesBtn.IsEnabled = false;
+        AboutUpdateStatusText.Text = "Checking GitHub Releases…";
+        AboutUpdateStatusText.Visibility = Visibility.Visible;
+
+        UpdateCheckResult res = await UpdateService.CheckForUpdateAsync();
+        AboutCheckUpdatesBtn.IsEnabled = true;
+
+        if (!string.IsNullOrWhiteSpace(res.ErrorMessage))
+        {
+            AboutUpdateStatusText.Text = res.ErrorMessage;
+        }
+        else if (res.IsUpdateAvailable)
+        {
+            AboutUpdateStatusText.Text = $"Update available: v{res.LatestVersion}. Open Settings, General to install it.";
+        }
+        else
+        {
+            AboutUpdateStatusText.Text = $"You're up to date (latest on GitHub: v{res.LatestVersion}).";
+        }
     }
 
     private void OpenConfigFolderClicked(object sender, RoutedEventArgs e)
