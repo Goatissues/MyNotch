@@ -132,6 +132,7 @@ public partial class SettingsWindow : Window
             PopulateComboBoxes();
             LoadConfigIntoUi(_workingConfig);
             UpdateVersionTitle.Text = $"MyNotch v{UpdateService.NormalizeVersionString(AppRegistrationService.GetCurrentVersion())}";
+            AboutVersionText.Text = $"v{UpdateService.NormalizeVersionString(AppRegistrationService.GetCurrentVersion())}";
             ApplyAdaptiveWindowTheme(_workingConfig);
             UpdateWindowBrandIcon(_workingConfig.AccentColor);
             _initialUiReady = true;
@@ -1153,6 +1154,11 @@ public partial class SettingsWindow : Window
         PageMusicRules.Visibility = NavMusicRules.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PageKeys.Visibility = NavKeys.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PageDimensions.Visibility = NavDimensions.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PageHelp.Visibility = NavHelp.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PageAbout.Visibility = NavAbout.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PreviewWallpaperCard.Visibility = NavHelp.IsChecked == true || NavAbout.IsChecked == true
+            ? Visibility.Collapsed
+            : Visibility.Visible;
 
         PageTitleText.Text = NavGeneral.IsChecked == true ? "General"
             : NavAppearance.IsChecked == true ? "Appearance"
@@ -1160,9 +1166,52 @@ public partial class SettingsWindow : Window
             : NavGaming.IsChecked == true ? "Gaming"
             : NavMusicRules.IsChecked == true ? "Music & Rules"
             : NavKeys.IsChecked == true ? "Shortcuts"
+            : NavHelp.IsChecked == true ? "Help"
+            : NavAbout.IsChecked == true ? "About"
             : "Dimensions";
 
         SettingsScrollViewer.ScrollToTop();
+    }
+
+    private void OpenSocialLinkClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string url })
+        {
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+            AboutStatusText.Visibility = Visibility.Collapsed;
+        }
+        catch
+        {
+            CopyLinkForFallback(url, "Could not open the browser. Link copied to clipboard.");
+        }
+    }
+
+    private void CopySocialLinkClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string url })
+        {
+            CopyLinkForFallback(url, "Link copied to clipboard.");
+        }
+    }
+
+    private void CopyLinkForFallback(string url, string successText)
+    {
+        try
+        {
+            Clipboard.SetText(url);
+            AboutStatusText.Text = successText;
+        }
+        catch
+        {
+            AboutStatusText.Text = url;
+        }
+
+        AboutStatusText.Visibility = Visibility.Visible;
     }
 
     private void OpenConfigFolderClicked(object sender, RoutedEventArgs e)
