@@ -21,18 +21,6 @@
           "Vortice.DXGI": "3.8.3"
         }
       },
-      "Vortice.DirectComposition": {
-        "type": "Direct",
-        "requested": "[3.8.3, )",
-        "resolved": "3.8.3",
-        "contentHash": "2/QD9K9UC7z/2FgK8/gVyySfMppwOz006+9eMtrcEbsTwYNxBxJGCeY09oM8Mr7CLOVY581sg89lIES+2URd6A==",
-        "dependencies": {
-          "SharpGen.Runtime": "2.4.2-beta",
-          "Vortice.DXGI": "3.8.3",
-          "Vortice.Direct2D1": "3.8.3",
-          "Vortice.DirectX": "3.8.3"
-        }
-      },
       "Vortice.DXGI": {
         "type": "Direct",
         "requested": "[3.8.3, )",
@@ -60,15 +48,6 @@
         "type": "Transitive",
         "resolved": "3.119.4",
         "contentHash": "XOpbx/4CReO2wYsq2s6rbvdauc6dntG4Zv499sHGTJ87bwZaFXszFkwql3+FIZMc8kUPeaj3Mx2ezIJmo8a1Kg=="
-      },
-      "Vortice.Direct2D1": {
-        "type": "Transitive",
-        "resolved": "3.8.3",
-        "contentHash": "SDHEmNUT3A4P8yj+g7q3AnRZ9fvqOOe/EoWjsgkHlQ3C9Tkc51rTeZXC9bQPySli+/lFTui8vMs9tpWZqf+AwQ==",
-        "dependencies": {
-          "SharpGen.Runtime": "2.4.2-beta",
-          "Vortice.DXGI": "3.8.3"
-        }
       },
       "Vortice.DirectX": {
         "type": "Transitive",

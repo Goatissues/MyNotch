@@ -23,6 +23,7 @@ public sealed class MediaState
     public bool CanPrevious { get; init; }
     public bool CanSeek { get; init; }
     public SKImage? AlbumArt { get; init; }
+    public SKColor? AmbientColor { get; init; }
 
     public TimeSpan GetLivePosition()
     {

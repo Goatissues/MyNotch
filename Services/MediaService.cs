@@ -1,3 +1,6 @@
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Windows.Threading;
 using MyNotch.Models;
 using SkiaSharp;
@@ -12,16 +15,34 @@ namespace MyNotch.Services;
 /// </summary>
 public sealed class MediaService : IDisposable
 {
+    private const int MaxArtCacheEntries = 24;
+    private static readonly HttpClient ArtHttp = CreateArtHttpClient();
+
     private readonly Dispatcher _dispatcher;
     private readonly SemaphoreSlim _syncLock = new(1, 1);
     private readonly object _sessionLock = new();
+    private readonly object _artCacheLock = new();
+    private readonly Dictionary<string, (SKImage? Art, SKColor? Color)> _artLruMap = new(StringComparer.Ordinal);
+    private readonly LinkedList<string> _artLruOrder = new();
 
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _currentSession;
 
     private string _lastArtKey = string.Empty;
+    private string _lastThumbSig = string.Empty;
+    private int _artVersion;
+    private CancellationTokenSource? _artCts;
     private SKImage? _cachedAlbumArt;
+    private SKColor? _cachedAmbientColor;
+    private Func<string, bool> _isSourceAllowed = static _ => true;
     private bool _disposed;
+
+    private static HttpClient CreateArtHttpClient()
+    {
+        var c = new HttpClient { Timeout = TimeSpan.FromSeconds(2.5) };
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("MyNotch/1.0");
+        return c;
+    }
 
     public MediaState CurrentState { get; private set; } = MediaState.Empty;
 
@@ -43,12 +64,29 @@ public sealed class MediaService : IDisposable
             }
 
             _manager.CurrentSessionChanged += OnCurrentSessionChanged;
-            AttachSession(_manager.GetCurrentSession());
+            _manager.SessionsChanged += OnSessionsChanged;
+            AttachSession(SelectBestAllowedSession(_manager));
             await RefreshStateAsync();
         }
         catch (Exception ex)
         {
             AppLog.Write("Initialize media service", ex);
+        }
+    }
+
+    public void UpdateMusicFilter(MusicAppRuleMode mode, string filterList)
+    {
+        var snapshotCfg = new NotchConfig
+        {
+            MusicRuleMode = mode,
+            MusicAppFilterList = filterList
+        };
+        _isSourceAllowed = source => snapshotCfg.IsMusicSourceAllowed(source);
+
+        if (_manager is not null && !_disposed)
+        {
+            AttachSession(SelectBestAllowedSession(_manager));
+            _ = RefreshStateAsync();
         }
     }
 
@@ -61,8 +99,59 @@ public sealed class MediaService : IDisposable
             return;
         }
 
-        AttachSession(sender.GetCurrentSession());
+        AttachSession(SelectBestAllowedSession(sender));
         _ = RefreshStateAsync();
+    }
+
+    private void OnSessionsChanged(
+        GlobalSystemMediaTransportControlsSessionManager sender,
+        SessionsChangedEventArgs args)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        AttachSession(SelectBestAllowedSession(sender));
+        _ = RefreshStateAsync();
+    }
+
+    private GlobalSystemMediaTransportControlsSession? SelectBestAllowedSession(
+        GlobalSystemMediaTransportControlsSessionManager manager)
+    {
+        try
+        {
+            var current = manager.GetCurrentSession();
+            if (current is not null && _isSourceAllowed(FormatSourceApp(current.SourceAppUserModelId)))
+            {
+                return current;
+            }
+
+            var sessions = manager.GetSessions();
+            GlobalSystemMediaTransportControlsSession? pausedFallback = null;
+            foreach (var session in sessions)
+            {
+                string src = FormatSourceApp(session.SourceAppUserModelId);
+                if (!_isSourceAllowed(src))
+                {
+                    continue;
+                }
+
+                var status = session.GetPlaybackInfo().PlaybackStatus;
+                if (status == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+                {
+                    return session;
+                }
+
+                pausedFallback ??= session;
+            }
+
+            return pausedFallback;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private void AttachSession(GlobalSystemMediaTransportControlsSession? session)
@@ -167,22 +256,51 @@ public sealed class MediaService : IDisposable
             }
 
             string artKey = $"{source}|{title}|{artist}|{album}";
+            byte[]? rawThumbBytes = await ReadThumbnailBytesAsync(props?.Thumbnail).ConfigureAwait(false);
+            if (_disposed || !ReferenceEquals(session, GetCurrentSession()))
+            {
+                return;
+            }
+
+            string thumbSig = ComputeThumbnailSignature(rawThumbBytes);
+            bool trackChanged = !string.Equals(artKey, _lastArtKey, StringComparison.Ordinal);
+            bool thumbChanged = !string.Equals(thumbSig, _lastThumbSig, StringComparison.Ordinal);
             SKImage? artImage = _cachedAlbumArt;
+            SKColor? ambientColor = _cachedAmbientColor;
             SKImage? oldArtToDispose = null;
 
-            if (!string.Equals(artKey, _lastArtKey, StringComparison.Ordinal))
+            if (trackChanged || thumbChanged)
             {
-                SKImage? decoded = await LoadThumbnailAsync(props?.Thumbnail).ConfigureAwait(false);
-                if (_disposed || !ReferenceEquals(session, GetCurrentSession()))
+                int myArtVer = Interlocked.Increment(ref _artVersion);
+                CancellationTokenSource? prevCts = _artCts;
+                var newCts = new CancellationTokenSource();
+                _artCts = newCts;
+                try { prevCts?.Cancel(); } catch { }
+                prevCts?.Dispose();
+
+                bool isBrowser = IsBrowserSource(source);
+                (SKImage? decoded, SKColor? dominant, bool isRejectedBrowserIcon) = DecodeThumbnailBytes(rawThumbBytes, isBrowser);
+
+                if (decoded is null && TryGetCachedArtwork(artKey, out SKImage? cachedImg, out SKColor? cachedCol))
                 {
-                    decoded?.Dispose();
-                    return;
+                    decoded = cachedImg;
+                    dominant = cachedCol;
                 }
 
                 _lastArtKey = artKey;
+                _lastThumbSig = thumbSig;
                 oldArtToDispose = _cachedAlbumArt;
                 _cachedAlbumArt = decoded;
+                _cachedAmbientColor = dominant;
                 artImage = decoded;
+                ambientColor = dominant;
+
+                // When a browser sends null or its own transparent app icon (e.g. Brave lion),
+                // retry SMTC once after 600ms (for delayed ytimg.com load) and fall back to iTunes Search art.
+                if (isBrowser && (decoded is null || isRejectedBrowserIcon))
+                {
+                    _ = ResolveBrowserArtworkAsync(myArtVer, artKey, source, title, artist, session, newCts.Token);
+                }
             }
 
             TimeSpan duration = timeline.EndTime > timeline.StartTime
@@ -212,7 +330,8 @@ public sealed class MediaService : IDisposable
                 CanNext = controls.IsNextEnabled,
                 CanPrevious = controls.IsPreviousEnabled,
                 CanSeek = controls.IsPlaybackPositionEnabled && duration > TimeSpan.Zero,
-                AlbumArt = artImage
+                AlbumArt = artImage,
+                AmbientColor = ambientColor
             };
 
             PublishState(snapshot, oldArtToDispose);
@@ -346,7 +465,15 @@ public sealed class MediaService : IDisposable
 
     private void DisposeAlbumArtOnUiThread()
     {
+        Interlocked.Increment(ref _artVersion);
+        CancellationTokenSource? prevCts = _artCts;
+        _artCts = null;
+        try { prevCts?.Cancel(); } catch { }
+        prevCts?.Dispose();
+
         _lastArtKey = string.Empty;
+        _lastThumbSig = string.Empty;
+        _cachedAmbientColor = null;
         SKImage? toDispose = _cachedAlbumArt;
         _cachedAlbumArt = null;
         if (toDispose is not null)
@@ -368,38 +495,120 @@ public sealed class MediaService : IDisposable
         }
     }
 
-    private static async Task<SKImage?> LoadThumbnailAsync(IRandomAccessStreamReference? thumbnailRef)
+    private static bool IsBrowserSource(string sourceApp) =>
+        sourceApp.Contains("Brave", StringComparison.OrdinalIgnoreCase) ||
+        sourceApp.Contains("Chrome", StringComparison.OrdinalIgnoreCase) ||
+        sourceApp.Contains("msedge", StringComparison.OrdinalIgnoreCase) ||
+        sourceApp.Contains("Edge", StringComparison.OrdinalIgnoreCase) ||
+        sourceApp.Contains("Firefox", StringComparison.OrdinalIgnoreCase) ||
+        sourceApp.Contains("Opera", StringComparison.OrdinalIgnoreCase) ||
+        sourceApp.Contains("Vivaldi", StringComparison.OrdinalIgnoreCase) ||
+        sourceApp.Contains("Arc", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsLikelyBrowserAppIcon(SKBitmap bmp)
     {
-        if (thumbnailRef is null)
+        int w = bmp.Width;
+        int h = bmp.Height;
+        if (w <= 0 || h <= 0) return true;
+        if (w <= 64 && h <= 64) return true;
+        if (Math.Abs(w - h) > 6) return false;
+
+        // Browser app logos (Brave shield, Chrome disc, Edge swirl) have transparent outer corners;
+        // real YouTube thumbnails & album covers are opaque edge-to-edge photos.
+        int padX = Math.Max(1, w / 24);
+        int padY = Math.Max(1, h / 24);
+        int transparentCorners = 0;
+        if (bmp.GetPixel(padX, padY).Alpha < 48) transparentCorners++;
+        if (bmp.GetPixel(w - 1 - padX, padY).Alpha < 48) transparentCorners++;
+        if (bmp.GetPixel(padX, h - 1 - padY).Alpha < 48) transparentCorners++;
+        if (bmp.GetPixel(w - 1 - padX, h - 1 - padY).Alpha < 48) transparentCorners++;
+        return transparentCorners >= 3;
+    }
+
+    private static SKBitmap? CropYouTubeLetterboxIfNeeded(SKBitmap raw)
+    {
+        // YouTube SMTC 4:3 hqdefault (480x360) carries 45px black letterbox bars top & bottom
+        if (raw.Width != 480 || raw.Height != 360)
         {
             return null;
         }
 
+        static bool IsDarkRow(SKBitmap b, int y)
+        {
+            for (int x = 24; x < b.Width - 24; x += 48)
+            {
+                SKColor c = b.GetPixel(x, y);
+                if (c.Red > 22 || c.Green > 22 || c.Blue > 22) return false;
+            }
+            return true;
+        }
+
+        if (!IsDarkRow(raw, 12) || !IsDarkRow(raw, 348))
+        {
+            return null;
+        }
+
+        int side = 270;
+        int x0 = (raw.Width - side) / 2;
+        int y0 = 45;
+        var cropped = new SKBitmap(side, side, raw.ColorType, raw.AlphaType);
+        using var c = new SKCanvas(cropped);
+        c.DrawBitmap(raw, new SKRect(x0, y0, x0 + side, y0 + side), new SKRect(0, 0, side, side));
+        return cropped;
+    }
+
+    private static string ComputeThumbnailSignature(byte[]? bytes)
+    {
+        if (bytes is null || bytes.Length == 0) return string.Empty;
+        Span<byte> hash = stackalloc byte[32];
+        SHA256.HashData(bytes, hash);
+        return Convert.ToHexString(hash[..8]);
+    }
+
+    private static async Task<byte[]?> ReadThumbnailBytesAsync(IRandomAccessStreamReference? thumbnailRef)
+    {
+        if (thumbnailRef is null) return null;
         try
         {
             using IRandomAccessStreamWithContentType stream = await thumbnailRef.OpenReadAsync();
-            if (stream.Size == 0 || stream.Size > 10 * 1024 * 1024)
-            {
-                return null;
-            }
-
+            if (stream.Size == 0 || stream.Size > 10 * 1024 * 1024) return null;
             uint length = (uint)stream.Size;
             byte[] bytes = new byte[length];
             using var reader = new DataReader(stream);
             await reader.LoadAsync(length);
             reader.ReadBytes(bytes);
+            return bytes;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
+    private static (SKImage? Image, SKColor? AmbientColor, bool RejectedBrowserIcon) DecodeThumbnailBytes(byte[]? bytes, bool checkBrowserIcon)
+    {
+        if (bytes is null || bytes.Length == 0)
+        {
+            return (null, null, false);
+        }
+
+        try
+        {
             using var raw = SKBitmap.Decode(bytes);
-            if (raw is null)
+            if (raw is null) return (null, null, false);
+
+            if (checkBrowserIcon && IsLikelyBrowserAppIcon(raw))
             {
-                return null;
+                return (null, null, true);
             }
 
-            // Downscale large album artwork once to 128x128 so per-frame drawing stays fast and lean
+            using SKBitmap? ytCropped = CropYouTubeLetterboxIfNeeded(raw);
+            SKBitmap sourceBmp = ytCropped ?? raw;
+
             const int targetSize = 128;
-            if (raw.Width <= targetSize && raw.Height <= targetSize)
+            if (sourceBmp.Width <= targetSize && sourceBmp.Height <= targetSize && sourceBmp.Width == sourceBmp.Height)
             {
-                return SKImage.FromBitmap(raw);
+                return (SKImage.FromBitmap(sourceBmp), ExtractAmbientColor(sourceBmp), false);
             }
 
             var scaledInfo = new SKImageInfo(targetSize, targetSize, SKColorType.Bgra8888, SKAlphaType.Premul);
@@ -407,25 +616,232 @@ public sealed class MediaService : IDisposable
             using var canvas = new SKCanvas(scaled);
             canvas.Clear(SKColors.Transparent);
 
-            float scale = MathF.Max(targetSize / (float)raw.Width, targetSize / (float)raw.Height);
-            float drawW = raw.Width * scale;
-            float drawH = raw.Height * scale;
+            float scale = MathF.Max(targetSize / (float)sourceBmp.Width, targetSize / (float)sourceBmp.Height);
+            float drawW = sourceBmp.Width * scale;
+            float drawH = sourceBmp.Height * scale;
             float dx = (targetSize - drawW) / 2f;
             float dy = (targetSize - drawH) / 2f;
 
-            using var rawImage = SKImage.FromBitmap(raw);
+            using var rawImage = SKImage.FromBitmap(sourceBmp);
             using var paint = new SKPaint { IsAntialias = true };
             canvas.DrawImage(
                 rawImage,
                 new SKRect(dx, dy, dx + drawW, dy + drawH),
                 new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear),
                 paint);
-            return SKImage.FromBitmap(scaled);
+
+            return (SKImage.FromBitmap(scaled), ExtractAmbientColor(scaled), false);
         }
         catch
         {
+            return (null, null, false);
+        }
+    }
+
+    private async Task ResolveBrowserArtworkAsync(
+        int artVersion,
+        string artKey,
+        string source,
+        string title,
+        string artist,
+        GlobalSystemMediaTransportControlsSession session,
+        CancellationToken ct)
+    {
+        try
+        {
+            // 1. Re-query SMTC after 600ms (Chromium often updates mediaSession.artwork shortly after title)
+            await Task.Delay(600, ct).ConfigureAwait(false);
+            if (ct.IsCancellationRequested || _disposed || Volatile.Read(ref _artVersion) != artVersion) return;
+
+            var refreshedProps = await session.TryGetMediaPropertiesAsync();
+            byte[]? delayedBytes = await ReadThumbnailBytesAsync(refreshedProps?.Thumbnail).ConfigureAwait(false);
+            string delayedSig = ComputeThumbnailSignature(delayedBytes);
+            if (!string.IsNullOrEmpty(delayedSig) && !string.Equals(delayedSig, _lastThumbSig, StringComparison.Ordinal))
+            {
+                var (img, col, rejected) = DecodeThumbnailBytes(delayedBytes, checkBrowserIcon: true);
+                if (img is not null && !rejected)
+                {
+                    ApplyResolvedArtwork(artVersion, artKey, delayedSig, img, col);
+                    return;
+                }
+                img?.Dispose();
+            }
+
+            // 2. Clean non-blocking iTunes Search artwork lookup (2.5s timeout, cached in 24-entry LRU)
+            if (string.IsNullOrWhiteSpace(title)) return;
+            string query = string.IsNullOrWhiteSpace(artist) ? title : $"{artist} {title}";
+            string apiUrl = $"https://itunes.apple.com/search?term={Uri.EscapeDataString(query)}&entity=song&limit=1";
+            using HttpResponseMessage resp = await ArtHttp.GetAsync(apiUrl, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode || ct.IsCancellationRequested || Volatile.Read(ref _artVersion) != artVersion) return;
+
+            string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            using JsonDocument doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("results", out JsonElement results) || results.GetArrayLength() == 0)
+            {
+                StoreInArtCache(artKey, null, null);
+                return;
+            }
+
+            string? artUrl = results[0].TryGetProperty("artworkUrl100", out JsonElement urlEl) ? urlEl.GetString() : null;
+            if (string.IsNullOrWhiteSpace(artUrl))
+            {
+                StoreInArtCache(artKey, null, null);
+                return;
+            }
+
+            string hiResUrl = artUrl.Replace("100x100bb", "300x300bb", StringComparison.OrdinalIgnoreCase);
+            byte[] imgBytes = await ArtHttp.GetByteArrayAsync(hiResUrl, ct).ConfigureAwait(false);
+            if (ct.IsCancellationRequested || _disposed || Volatile.Read(ref _artVersion) != artVersion) return;
+
+            var (fetchedImg, fetchedCol, _) = DecodeThumbnailBytes(imgBytes, checkBrowserIcon: false);
+            if (fetchedImg is null) return;
+
+            StoreInArtCache(artKey, fetchedImg, fetchedCol);
+            // Decode an independent handle for active state so LRU eviction never disposes active art
+            var (stateImg, stateCol, _) = DecodeThumbnailBytes(imgBytes, checkBrowserIcon: false);
+            if (stateImg is not null)
+            {
+                ApplyResolvedArtwork(artVersion, artKey, $"itunes:{hiResUrl}", stateImg, stateCol);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch
+        {
+        }
+    }
+
+    private void ApplyResolvedArtwork(int expectedVer, string expectedKey, string thumbSig, SKImage newImage, SKColor? ambient)
+    {
+        _ = _dispatcher.BeginInvoke(() =>
+        {
+            if (_disposed || Volatile.Read(ref _artVersion) != expectedVer || !string.Equals(_lastArtKey, expectedKey, StringComparison.Ordinal))
+            {
+                newImage.Dispose();
+                return;
+            }
+
+            SKImage? old = _cachedAlbumArt;
+            _cachedAlbumArt = newImage;
+            _cachedAmbientColor = ambient;
+            _lastThumbSig = thumbSig;
+            MediaState prev = CurrentState;
+            CurrentState = new MediaState
+            {
+                HasSession = prev.HasSession,
+                IsPlaying = prev.IsPlaying,
+                Title = prev.Title,
+                Artist = prev.Artist,
+                AlbumTitle = prev.AlbumTitle,
+                SourceApp = prev.SourceApp,
+                Position = prev.Position,
+                Duration = prev.Duration,
+                LastUpdatedUtc = prev.LastUpdatedUtc,
+                CanPlayPause = prev.CanPlayPause,
+                CanNext = prev.CanNext,
+                CanPrevious = prev.CanPrevious,
+                CanSeek = prev.CanSeek,
+                AlbumArt = newImage,
+                AmbientColor = ambient
+            };
+            StateChanged?.Invoke(CurrentState);
+            old?.Dispose();
+        });
+    }
+
+    private bool TryGetCachedArtwork(string key, out SKImage? image, out SKColor? color)
+    {
+        lock (_artCacheLock)
+        {
+            if (_artLruMap.TryGetValue(key, out var entry))
+            {
+                _artLruOrder.Remove(key);
+                _artLruOrder.AddFirst(key);
+                // Re-clone image pixels or keep separate ref via Encode? No, only store encoded or check null
+                image = entry.Art is null ? null : SKImage.FromEncodedData(entry.Art.Encode(SKEncodedImageFormat.Png, 90));
+                color = entry.Color;
+                return entry.Art is not null;
+            }
+        }
+        image = null;
+        color = null;
+        return false;
+    }
+
+    private void StoreInArtCache(string key, SKImage? image, SKColor? color)
+    {
+        lock (_artCacheLock)
+        {
+            if (_artLruMap.TryGetValue(key, out var existing))
+            {
+                existing.Art?.Dispose();
+                _artLruOrder.Remove(key);
+            }
+            _artLruMap[key] = (image, color);
+            _artLruOrder.AddFirst(key);
+
+            while (_artLruOrder.Count > MaxArtCacheEntries)
+            {
+                string oldest = _artLruOrder.Last!.Value;
+                _artLruOrder.RemoveLast();
+                if (_artLruMap.TryGetValue(oldest, out var evicted))
+                {
+                    evicted.Art?.Dispose();
+                    _artLruMap.Remove(oldest);
+                }
+            }
+        }
+    }
+
+    private static SKColor? ExtractAmbientColor(SKBitmap bmp)
+    {
+        int w = bmp.Width;
+        int h = bmp.Height;
+        if (w <= 0 || h <= 0)
+        {
             return null;
         }
+
+        double rSum = 0;
+        double gSum = 0;
+        double bSum = 0;
+        double weightSum = 0;
+
+        int stepX = Math.Max(1, w / 16);
+        int stepY = Math.Max(1, h / 16);
+
+        for (int y = 0; y < h; y += stepY)
+        {
+            for (int x = 0; x < w; x += stepX)
+            {
+                SKColor c = bmp.GetPixel(x, y);
+                if (c.Alpha < 128)
+                {
+                    continue;
+                }
+
+                byte max = Math.Max(c.Red, Math.Max(c.Green, c.Blue));
+                byte min = Math.Min(c.Red, Math.Min(c.Green, c.Blue));
+                float sat = max == 0 ? 0f : (max - min) / (float)max;
+                double weight = 0.25 + sat * 2.5;
+
+                rSum += c.Red * weight;
+                gSum += c.Green * weight;
+                bSum += c.Blue * weight;
+                weightSum += weight;
+            }
+        }
+
+        if (weightSum <= 0.001)
+        {
+            return null;
+        }
+
+        byte r = (byte)Math.Clamp(rSum / weightSum, 0, 255);
+        byte g = (byte)Math.Clamp(gSum / weightSum, 0, 255);
+        byte b = (byte)Math.Clamp(bSum / weightSum, 0, 255);
+        return new SKColor(r, g, b, 255);
     }
 
     private static string FormatSourceApp(string? appId)
@@ -472,10 +888,22 @@ public sealed class MediaService : IDisposable
         if (_manager is not null)
         {
             _manager.CurrentSessionChanged -= OnCurrentSessionChanged;
+            _manager.SessionsChanged -= OnSessionsChanged;
         }
 
         AttachSession(null);
+        try { _artCts?.Cancel(); } catch { }
+        _artCts?.Dispose();
         _cachedAlbumArt?.Dispose();
         _cachedAlbumArt = null;
+        lock (_artCacheLock)
+        {
+            foreach (var entry in _artLruMap.Values)
+            {
+                entry.Art?.Dispose();
+            }
+            _artLruMap.Clear();
+            _artLruOrder.Clear();
+        }
     }
 }

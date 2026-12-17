@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "watcher": {
+    "ignore": [
+      "bin/**",
+      "obj/**",
+      "dist/**",
+      "build/**",
+      "publish/**",
+      "out/**",
+      "node_modules/**",
+      ".vs/**"
+    ]
+  }
+}

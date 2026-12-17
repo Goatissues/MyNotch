@@ -7,14 +7,23 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>MyNotch</AssemblyName>
+    <RootNamespace>MyNotch</RootNamespace>
+    <Version>1.0.0</Version>
+    <InformationalVersion>1.0.0</InformationalVersion>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
-    <RestoreLockedMode>true</RestoreLockedMode>
+    <NuGetLockFilePath>$(MSBuildProjectDirectory)\obj\OriginalWpf\packages.lock.json</NuGetLockFilePath>
   </PropertyGroup>
-
   <ItemGroup>
+    <Compile Remove="MyNotchWindows\**\*.cs;obj\**\*.cs;bin\**\*.cs;dist\**\*.cs" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3240.44" />
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
-    <PackageReference Include="Vortice.DirectComposition" Version="3.8.3" />
     <PackageReference Include="Vortice.DXGI" Version="3.8.3" />
   </ItemGroup>
+  <Target Name="ObfuscateRelease" AfterTargets="CoreCompile" Condition="'$(Configuration)' == 'Release' And '$(EnableObfuscation)' == 'true'">
+    <Exec Command="powershell -NoProfile -Command &quot;$env:DOTNET_ROLL_FORWARD='Major'; $in='c:\mynotch\obj\stage_pub'; $out='$([System.IO.Path]::GetTempPath())mynotch_obf_ms'; Remove-Item $out -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Path $out -Force | Out-Null; Copy-Item '@(IntermediateAssembly)' (Join-Path $in 'MyNotch.dll') -Force; $xml=(Get-Content 'c:\mynotch\obfuscar.xml' -Raw).Replace('@IN_PATH@',$in).Replace('@OUT_PATH@',$out); $cfg=(Join-Path $out 'obf.xml'); Set-Content $cfg $xml; &amp; (Join-Path $env:TEMP 'mynotch_tools\obfuscar.console.exe') $cfg; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Copy-Item (Join-Path $out 'MyNotch.dll') '@(IntermediateAssembly)' -Force&quot;" />
+  </Target>
 </Project>

@@ -29,7 +29,9 @@ public sealed class TrayIcon : IDisposable
 
     private const uint CMD_OPEN_SETTINGS = 1001;
     private const uint CMD_TOGGLE_MODE = 1002;
-    private const uint CMD_EXIT = 1003;
+    private const uint CMD_TOGGLE_HIDE = 1003;
+    private const uint CMD_TOGGLE_TASKBAR = 1004;
+    private const uint CMD_EXIT = 1005;
 
     private static readonly nint HWND_MESSAGE = new(-3);
 
@@ -40,6 +42,8 @@ public sealed class TrayIcon : IDisposable
 
     public event Action? OpenSettingsRequested;
     public event Action? ToggleModeRequested;
+    public event Action? ToggleHideRequested;
+    public event Action? ToggleTaskbarRequested;
     public event Action? ExitRequested;
 
     public TrayIcon(string tooltip = "MyNotch")
@@ -130,6 +134,8 @@ public sealed class TrayIcon : IDisposable
         {
             AppendMenu(menu, MF_STRING, CMD_OPEN_SETTINGS, "Settings...");
             AppendMenu(menu, MF_STRING, CMD_TOGGLE_MODE, "Toggle Notch / Island Mode");
+            AppendMenu(menu, MF_STRING, CMD_TOGGLE_HIDE, "Hide / Show Island");
+            AppendMenu(menu, MF_STRING, CMD_TOGGLE_TASKBAR, "Restore / Toggle Windows Taskbar");
             AppendMenu(menu, MF_SEPARATOR, 0, null);
             AppendMenu(menu, MF_STRING, CMD_EXIT, "Exit");
 
@@ -157,6 +163,12 @@ public sealed class TrayIcon : IDisposable
                 break;
             case CMD_TOGGLE_MODE:
                 ToggleModeRequested?.Invoke();
+                break;
+            case CMD_TOGGLE_HIDE:
+                ToggleHideRequested?.Invoke();
+                break;
+            case CMD_TOGGLE_TASKBAR:
+                ToggleTaskbarRequested?.Invoke();
                 break;
             case CMD_EXIT:
                 ExitRequested?.Invoke();

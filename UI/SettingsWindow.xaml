@@ -2,327 +2,2288 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="MyNotch Settings"
-        Width="540"
-        Height="680"
-        MinWidth="480"
-        MinHeight="560"
+        Width="980"
+        Height="756"
+        MinWidth="840"
+        MinHeight="640"
         WindowStartupLocation="CenterScreen"
-        Background="#111216"
-        Foreground="#EBEBF0"
-        FontFamily="Segoe UI">
+        WindowStyle="None"
+        ResizeMode="CanResize"
+        Background="#0D0E13"
+        Foreground="#F2F4F8"
+        FontFamily="Segoe UI"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="44"
+                      ResizeBorderThickness="6"
+                      GlassFrameThickness="0,0,0,1"
+                      CornerRadius="0"
+                      UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
 
     <Window.Resources>
+        <!-- Adaptive Surface Brushes (updated by ApplyAdaptiveWindowTheme) -->
+        <SolidColorBrush x:Key="WindowBgBrush" Color="#0D0E13" />
+        <SolidColorBrush x:Key="SidebarBgBrush" Color="#11131A" />
+        <SolidColorBrush x:Key="CardBgBrush" Color="#161922" />
+        <SolidColorBrush x:Key="InputBgBrush" Color="#0F1117" />
+        <SolidColorBrush x:Key="BorderBrushSubtle" Color="#1FFFFFFF" />
+        <SolidColorBrush x:Key="DividerBrush" Color="#14FFFFFF" />
+        <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F3F5F9" />
+        <SolidColorBrush x:Key="TextSecondaryBrush" Color="#8C95AA" />
+        <SolidColorBrush x:Key="SegTrackBrush" Color="#0C0D12" />
+        <SolidColorBrush x:Key="SegActiveBgBrush" Color="#F1EFEA" />
+        <SolidColorBrush x:Key="SegActiveFgBrush" Color="#0B0C10" />
+        <SolidColorBrush x:Key="PrimaryBtnBgBrush" Color="#F1EFEA" />
+        <SolidColorBrush x:Key="PrimaryBtnFgBrush" Color="#0B0C10" />
+        <SolidColorBrush x:Key="HoverSurfaceBrush" Color="#14FFFFFF" />
+        <SolidColorBrush x:Key="ActiveSurfaceBrush" Color="#1EFFFFFF" />
+        <SolidColorBrush x:Key="ToggleOffTrackBrush" Color="#24FFFFFF" />
+        <SolidColorBrush x:Key="ToggleOffBorderBrush" Color="#34FFFFFF" />
+        <SolidColorBrush x:Key="ToggleOffKnobBrush" Color="#DCE0EA" />
+
+        <!-- FIXED Settings UI Accent (never shifts when user changes Notch Accent Colour) -->
+        <SolidColorBrush x:Key="UiAccentBrush" Color="#3B82F6" />
+        <SolidColorBrush x:Key="UiAccentSoftBrush" Color="#1C3B82F6" />
+        <SolidColorBrush x:Key="UiAccentBorderBrush" Color="#663B82F6" />
+
+        <!-- Dynamic Notch Accent (only used for Pixel-M brand dot & live desktop preview) -->
+        <SolidColorBrush x:Key="AccentBrush" Color="#1D6FF2" />
+
         <Style TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#EBEBF0" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
 
-        <Style x:Key="SectionHeader" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="13" />
+        <Style x:Key="SidebarGroupLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="#8EA8FF" />
-            <Setter Property="Margin" Value="0,12,0,6" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="Opacity" Value="0.65" />
+            <Setter Property="Margin" Value="10,12,0,5" />
+        </Style>
+
+        <Style x:Key="SectionLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="Opacity" Value="0.82" />
+            <Setter Property="Margin" Value="2,14,0,8" />
+        </Style>
+
+        <Style x:Key="SettingTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+        </Style>
+
+        <Style x:Key="SettingDesc" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="LineHeight" Value="17" />
+            <Setter Property="Margin" Value="0,2,0,0" />
         </Style>
 
         <Style x:Key="CardBorder" TargetType="Border">
-            <Setter Property="Background" Value="#1A1C22" />
-            <Setter Property="BorderBrush" Value="#2A2D36" />
+            <Setter Property="Background" Value="{DynamicResource CardBgBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushSubtle}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="10" />
-            <Setter Property="Padding" Value="14" />
+            <Setter Property="CornerRadius" Value="13" />
+            <Setter Property="Padding" Value="18,16" />
             <Setter Property="Margin" Value="0,0,0,10" />
         </Style>
 
-        <Style TargetType="TextBox">
-            <Setter Property="Background" Value="#121318" />
-            <Setter Property="Foreground" Value="#EBEBF0" />
-            <Setter Property="BorderBrush" Value="#323642" />
+        <Style x:Key="RowDivider" TargetType="Border">
+            <Setter Property="Height" Value="1" />
+            <Setter Property="Background" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="Margin" Value="0,13" />
+        </Style>
+
+        <!-- Tabular Numeric Readout Badge for Sliders -->
+        <Style x:Key="ValuePillBorder" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource InputBgBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushSubtle}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="8,4" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="7,2.5" />
+            <Setter Property="MinWidth" Value="50" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <Style x:Key="ValuePillText" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Segoe UI" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!-- Custom Caption Window Buttons (1.5px vector strokes) -->
+        <Style x:Key="CaptionButton" TargetType="Button">
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="7"
+                                Margin="1,0">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverSurfaceBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ActiveSurfaceBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="CaptionCloseButton" TargetType="Button" BasedOn="{StaticResource CaptionButton}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="Transparent"
+                                CornerRadius="7"
+                                Margin="1,0">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#D9E81123" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#FFB80E1C" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SegTrackBorder" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SegTrackBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushSubtle}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="3" />
+        </Style>
+
+        <!-- Segmented Pill RadioButton -->
+        <Style x:Key="SegmentedPillRadio" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Padding" Value="11,5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd"
+                                Background="Transparent"
+                                CornerRadius="7"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#0EFFFFFF" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SegActiveBgBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource SegActiveFgBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Raycast / Arc style Sidebar Navigation Item (Fixed UI Accent bar, zero dots) -->
+        <Style x:Key="SidebarNavButton" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Padding" Value="10,8.5" />
+            <Setter Property="Margin" Value="0,0,0,2" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="Transparent"
+                                BorderThickness="1"
+                                CornerRadius="9"
+                                Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="6" />
+                                    <ColumnDefinition Width="22" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="ActiveBar"
+                                        Grid.Column="0"
+                                        Width="2.5"
+                                        Height="15"
+                                        CornerRadius="1.5"
+                                        Background="Transparent"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Center" />
+                                <Path x:Name="NavIcon"
+                                      Grid.Column="1"
+                                      Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                                      Stroke="{TemplateBinding Foreground}"
+                                      StrokeThickness="1.5"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      Stretch="Uniform"
+                                      Width="14" Height="14"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center" />
+                                <ContentPresenter Grid.Column="2"
+                                                  Margin="8,0,0,0"
+                                                  VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverSurfaceBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ActiveSurfaceBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource BorderBrushSubtle}" />
+                                <Setter TargetName="ActiveBar" Property="Background" Value="{DynamicResource UiAccentBrush}" />
+                                <Setter TargetName="NavIcon" Property="Stroke" Value="{DynamicResource TextPrimaryBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Clean Tactile Slider with Fixed UI Accent Track -->
+        <Style TargetType="Slider">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="IsMoveToPointEnabled" Value="True" />
+            <Setter Property="Margin" Value="8,0,10,0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid VerticalAlignment="Center" Height="22" Background="Transparent">
+                            <Border Height="4" CornerRadius="2" Background="{DynamicResource ToggleOffTrackBrush}" VerticalAlignment="Center" />
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="{x:Static Slider.DecreaseLarge}" Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="4" CornerRadius="2" Background="{DynamicResource UiAccentBrush}" VerticalAlignment="Center" />
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="{x:Static Slider.IncreaseLarge}" Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="4" Background="Transparent" />
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Cursor="Hand">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border x:Name="ThumbCircle"
+                                                        Width="14" Height="14"
+                                                        CornerRadius="7"
+                                                        Background="#FFFFFF"
+                                                        BorderBrush="#45000000"
+                                                        BorderThickness="1" />
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ThumbCircle" Property="BorderBrush" Value="{DynamicResource UiAccentBrush}" />
+                                                        <Setter TargetName="ThumbCircle" Property="BorderThickness" Value="2" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="{DynamicResource InputBgBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushSubtle}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                SnapsToDevicePixels="True">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="4,0" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#45FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource UiAccentBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.42" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#F0F2F7" />
+            <Setter Property="Padding" Value="10,7.5" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="ItemBd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="6"
+                                Margin="3,1"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="ItemBd" Property="Background" Value="#1EFFFFFF" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="ItemBd" Property="Background" Value="#2EFFFFFF" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ComboBox">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton Focusable="False"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          ClickMode="Press"
+                                          Cursor="Hand">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Chrome"
+                                                Background="{DynamicResource InputBgBrush}"
+                                                BorderBrush="{DynamicResource BorderBrushSubtle}"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="10,5">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="20" />
+                                                </Grid.ColumnDefinitions>
+                                                <Path Grid.Column="1"
+                                                      Data="M 0 0 L 4 4 L 8 0"
+                                                      Stroke="{DynamicResource TextSecondaryBrush}"
+                                                      StrokeThickness="1.5"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"
+                                                      StrokeLineJoin="Round"
+                                                      HorizontalAlignment="Center"
+                                                      VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource UiAccentBrush}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+
+                            <ContentPresenter IsHitTestVisible="False"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              Margin="12,5,30,5"
+                                              VerticalAlignment="Center"
+                                              HorizontalAlignment="Left">
+                                <ContentPresenter.Resources>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                    </Style>
+                                </ContentPresenter.Resources>
+                            </ContentPresenter>
+
+                            <Popup Placement="Bottom"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   AllowsTransparency="True"
+                                   Focusable="False"
+                                   PopupAnimation="Fade">
+                                <Grid SnapsToDevicePixels="True"
+                                      MinWidth="{TemplateBinding ActualWidth}"
+                                      MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                    <Border Margin="0,4,0,0"
+                                            Background="#151821"
+                                            BorderBrush="#32FFFFFF"
+                                            BorderThickness="1"
+                                            CornerRadius="10"
+                                            Padding="2,4">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
+                                        </ScrollViewer>
+                                    </Border>
+                                </Grid>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.42" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style TargetType="Button">
-            <Setter Property="Background" Value="#252832" />
-            <Setter Property="Foreground" Value="#EBEBF0" />
-            <Setter Property="BorderBrush" Value="#383D4C" />
+            <Setter Property="Background" Value="#16FFFFFF" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushSubtle}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="14,7" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Padding" Value="13,7" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#26FFFFFF" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#3CFFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#32FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.42" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="GhostButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="Padding" Value="10,7" />
         </Style>
 
         <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Background" Value="#3B6EF5" />
-            <Setter Property="BorderBrush" Value="#5C87FF" />
+            <Setter Property="Background" Value="{DynamicResource PrimaryBtnBgBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryBtnFgBrush}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="18,7.5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.9" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.8" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
-        <Style TargetType="RadioButton">
-            <Setter Property="Foreground" Value="#EBEBF0" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-        </Style>
-
+        <!-- macOS / Linear-Style Right-Aligned Row Toggle Switch (Fixed High-Contrast UI Accent) -->
         <Style TargetType="CheckBox">
-            <Setter Property="Foreground" Value="#EBEBF0" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="RowHit" Background="Transparent" Padding="0,4">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter Grid.Column="0"
+                                                  Margin="0,0,16,0"
+                                                  VerticalAlignment="Center"
+                                                  RecognizesAccessKey="True" />
+                                <Border x:Name="Track"
+                                        Grid.Column="1"
+                                        Width="38"
+                                        Height="21"
+                                        CornerRadius="10.5"
+                                        Background="{DynamicResource ToggleOffTrackBrush}"
+                                        BorderBrush="{DynamicResource ToggleOffBorderBrush}"
+                                        BorderThickness="1"
+                                        VerticalAlignment="Center">
+                                    <Border x:Name="Knob"
+                                            Width="15"
+                                            Height="15"
+                                            CornerRadius="7.5"
+                                            Background="{DynamicResource ToggleOffKnobBrush}"
+                                            BorderBrush="#24000000"
+                                            BorderThickness="0.6"
+                                            HorizontalAlignment="Left"
+                                            VerticalAlignment="Center"
+                                            Margin="2,0" />
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource UiAccentBorderBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="{DynamicResource UiAccentBrush}" />
+                                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource UiAccentBrush}" />
+                                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
+                                <Setter TargetName="Knob" Property="Background" Value="#FFFFFF" />
+                                <Setter TargetName="Knob" Property="BorderBrush" Value="#2A000000" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.42" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Raycast / Bento Interactive Module Tile CheckBox (3x3 Grid for Active Notch Modules) -->
+        <Style x:Key="ModuleTileCheckBox" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Margin" Value="4" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="Tile"
+                                Background="{DynamicResource InputBgBrush}"
+                                BorderBrush="{DynamicResource BorderBrushSubtle}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="10,9">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Icon Badge -->
+                                <Border x:Name="IconBadge"
+                                        Grid.Column="0"
+                                        Width="28" Height="28"
+                                        CornerRadius="7.5"
+                                        Background="{DynamicResource HoverSurfaceBrush}"
+                                        BorderBrush="{DynamicResource BorderBrushSubtle}"
+                                        BorderThickness="1"
+                                        Margin="0,0,9,0">
+                                    <Path x:Name="TileIcon"
+                                          Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                                          Stroke="{DynamicResource TextSecondaryBrush}"
+                                          StrokeThickness="1.5"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"
+                                          Width="13.5" Height="13.5"
+                                          Stretch="Uniform"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                                </Border>
+
+                                <!-- Module Label -->
+                                <ContentPresenter Grid.Column="1"
+                                                  VerticalAlignment="Center"
+                                                  Margin="0,0,6,0" />
+
+                                <!-- Compact Fixed-Color Check Pill -->
+                                <Border x:Name="StateBadge"
+                                        Grid.Column="2"
+                                        Width="18" Height="18"
+                                        CornerRadius="5.5"
+                                        Background="Transparent"
+                                        BorderBrush="{DynamicResource ToggleOffBorderBrush}"
+                                        BorderThickness="1.2"
+                                        VerticalAlignment="Center">
+                                    <Path x:Name="StateCheck"
+                                          Data="M 1 4.5 L 3.8 7.3 L 8.8 1.8"
+                                          Stroke="#FFFFFF"
+                                          StrokeThickness="1.7"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"
+                                          Width="9.5" Height="8.5"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center"
+                                          Visibility="Collapsed" />
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Tile" Property="Background" Value="{DynamicResource HoverSurfaceBrush}" />
+                                <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource UiAccentBorderBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Tile" Property="Background" Value="{DynamicResource UiAccentSoftBrush}" />
+                                <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource UiAccentBorderBrush}" />
+                                <Setter TargetName="IconBadge" Property="Background" Value="{DynamicResource UiAccentBrush}" />
+                                <Setter TargetName="IconBadge" Property="BorderBrush" Value="{DynamicResource UiAccentBrush}" />
+                                <Setter TargetName="TileIcon" Property="Stroke" Value="#FFFFFF" />
+                                <Setter TargetName="StateBadge" Property="Background" Value="{DynamicResource UiAccentBrush}" />
+                                <Setter TargetName="StateBadge" Property="BorderBrush" Value="{DynamicResource UiAccentBrush}" />
+                                <Setter TargetName="StateCheck" Property="Visibility" Value="Visible" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.42" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Compact Header Pill Switch (Fixed UI Accent so it never washes out) -->
+        <Style x:Key="HeaderTogglePill" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="Pill"
+                                Background="{DynamicResource HoverSurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderBrushSubtle}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="10,4.5">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path x:Name="PinGlyph"
+                                      Data="M 6 1.5 V 6.5 L 9 9 H 3 L 6 6.5 M 6 9 V 12.5"
+                                      Stroke="{TemplateBinding Foreground}"
+                                      StrokeThickness="1.4"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      Width="12" Height="12"
+                                      Stretch="Uniform"
+                                      Margin="0,0,6,0" />
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource ActiveSurfaceBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource UiAccentBrush}" />
+                                <Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource UiAccentBrush}" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="6" />
+            <Setter Property="MinWidth" Value="6" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Track x:Name="PART_Track" IsDirectionReversed="True">
+                            <Track.Thumb>
+                                <Thumb>
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Border Background="#30FFFFFF" CornerRadius="3" Margin="1,2" />
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </Window.Resources>
 
-    <Grid Margin="18">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
+    <Border x:Name="RootWindowBorder"
+            Background="{DynamicResource WindowBgBrush}"
+            BorderBrush="{DynamicResource BorderBrushSubtle}"
+            BorderThickness="1">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="232" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
 
-        <!-- Header -->
-        <DockPanel Grid.Row="0" Margin="0,0,0,12">
-            <StackPanel>
-                <TextBlock Text="MyNotch Settings" FontSize="20" FontWeight="SemiBold" />
-                <TextBlock Text="Customize shape, offsets, colors, and animation behavior with live preview."
-                           FontSize="12" Foreground="#9CA3B2" Margin="0,2,0,0" />
-            </StackPanel>
-            <CheckBox x:Name="PreviewExpandedCheck"
-                      Content="Pin Expanded Preview"
-                      DockPanel.Dock="Right"
-                      HorizontalAlignment="Right"
-                      VerticalAlignment="Center"
-                      Checked="PreviewExpandedChanged"
-                      Unchecked="PreviewExpandedChanged" />
-        </DockPanel>
+            <!-- LEFT SIDEBAR -->
+            <Border Grid.Column="0"
+                    Background="{DynamicResource SidebarBgBrush}"
+                    BorderBrush="{DynamicResource BorderBrushSubtle}"
+                    BorderThickness="0,0,1,0">
+                <DockPanel>
+                    <!-- Custom Titlebar Brand Area (draggable chrome) -->
+                    <Grid DockPanel.Dock="Top" Height="44" Margin="14,0,12,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Width="24" Height="24" CornerRadius="6.5" Background="#0A0B0F"
+                                    BorderBrush="#32FFFFFF" BorderThickness="1" Margin="0,0,9,0">
+                                <Canvas Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Rectangle Canvas.Left="1" Canvas.Top="1.5" Width="2" Height="9" Fill="#F4F4F6" />
+                                    <Rectangle Canvas.Left="3" Canvas.Top="3.5" Width="2" Height="2" Fill="#F4F4F6" />
+                                    <Rectangle Canvas.Left="5" Canvas.Top="5.5" Width="2" Height="2" Fill="#F4F4F6" />
+                                    <Rectangle Canvas.Left="7" Canvas.Top="3.5" Width="2" Height="2" Fill="#F4F4F6" />
+                                    <Rectangle Canvas.Left="9" Canvas.Top="1.5" Width="2" Height="6.5" Fill="#F4F4F6" />
+                                    <Rectangle Canvas.Left="9" Canvas.Top="8.8" Width="2" Height="2" Fill="{DynamicResource AccentBrush}" />
+                                </Canvas>
+                            </Border>
+                            <TextBlock Text="MyNotch" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <Border Background="#18FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1"
+                                    CornerRadius="5" Padding="5.5,1" Margin="7,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="BETA" FontSize="9.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                            </Border>
+                        </StackPanel>
+                    </Grid>
 
-        <!-- Scrollable body -->
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
-            <StackPanel>
-                <!-- Mode & Placement -->
-                <TextBlock Text="MODE &amp; PLACEMENT" Style="{StaticResource SectionHeader}" Margin="0,0,0,6" />
-                <Border Style="{StaticResource CardBorder}">
-                    <StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                            <TextBlock Text="Style:" Width="140" />
-                            <RadioButton x:Name="NotchModeRadio" Content="Notch (Flush Top)" Margin="0,0,18,0"
-                                         Checked="ModeRadioChanged" />
-                            <RadioButton x:Name="IslandModeRadio" Content="Island (Floating)"
-                                         Checked="ModeRadioChanged" />
+                    <!-- Search Bar with Ctrl+F hint & clear button -->
+                    <Border DockPanel.Dock="Top"
+                            Background="{DynamicResource InputBgBrush}"
+                            BorderBrush="{DynamicResource BorderBrushSubtle}"
+                            BorderThickness="1"
+                            CornerRadius="9"
+                            Padding="9,4"
+                            Margin="12,4,12,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="16" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Path Grid.Column="0"
+                                  Data="M 6.5 1 A 5.5 5.5 0 1 0 6.5 12 A 5.5 5.5 0 1 0 6.5 1 M 10.6 10.6 L 14 14"
+                                  Stroke="{DynamicResource TextSecondaryBrush}"
+                                  StrokeThickness="1.5"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  Stretch="Uniform"
+                                  Width="12" Height="12"
+                                  VerticalAlignment="Center" />
+                            <Grid Grid.Column="1" Margin="7,0,4,0">
+                                <TextBlock x:Name="SearchPlaceholder"
+                                           Text="Search settings..."
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           Opacity="0.8"
+                                           IsHitTestVisible="False" />
+                                <TextBox x:Name="SearchBox"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         Padding="0"
+                                         MinHeight="22"
+                                         FontSize="12"
+                                         TextChanged="SearchTextChanged" />
+                            </Grid>
+                            <Border x:Name="SearchShortcutBadge"
+                                    Grid.Column="2"
+                                    Background="#12FFFFFF"
+                                    BorderBrush="#22FFFFFF"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    Padding="4.5,1"
+                                    VerticalAlignment="Center"
+                                    IsHitTestVisible="False">
+                                <TextBlock Text="Ctrl+F" FontSize="9.5" FontFamily="Cascadia Mono, Consolas, Segoe UI"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                            </Border>
+                            <Button x:Name="ClearSearchBtn"
+                                    Grid.Column="2"
+                                    Visibility="Collapsed"
+                                    Width="18" Height="18"
+                                    Padding="0"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Click="ClearSearchClicked"
+                                    ToolTip="Clear search">
+                                <Path Data="M 1 1 L 7 7 M 7 1 L 1 7"
+                                      Stroke="{DynamicResource TextSecondaryBrush}"
+                                      StrokeThickness="1.5"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      Width="7" Height="7" />
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <!-- Sidebar Footer -->
+                    <Border DockPanel.Dock="Bottom"
+                            BorderBrush="{DynamicResource DividerBrush}"
+                            BorderThickness="0,1,0,0"
+                            Padding="14,10">
+                        <Grid>
+                            <TextBlock Text="MyNotch Settings"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       Opacity="0.75"
+                                       HorizontalAlignment="Left" />
+                            <TextBlock Text="Live Sync"
+                                       FontSize="10.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource UiAccentBrush}"
+                                       HorizontalAlignment="Right" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Grouped Navigation Rail -->
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10,0,10,8">
+                        <StackPanel>
+                            <TextBlock Text="DESIGN" Style="{StaticResource SidebarGroupLabel}" Margin="10,4,0,5" />
+                            <RadioButton x:Name="NavAppearance"
+                                         Content="Appearance"
+                                         Tag="M 12 2 A 10 10 0 1 0 22 12 C 22 13.7 20.6 15 19 15 H 16.5 A 1.5 1.5 0 0 0 15 16.5 C 15 17.5 15.8 18.2 15.8 19.2 C 15.8 20.8 14.5 22 12 22"
+                                         Style="{StaticResource SidebarNavButton}"
+                                         IsChecked="True"
+                                         Checked="NavCategoryChanged" />
+                            <RadioButton x:Name="NavIsland"
+                                         Content="Island"
+                                         Tag="M 4 6 H 20 A 2 2 0 0 1 22 8 V 16 A 2 2 0 0 1 20 18 H 4 A 2 2 0 0 1 2 16 V 8 A 2 2 0 0 1 4 6 Z M 8 10 H 16"
+                                         Style="{StaticResource SidebarNavButton}"
+                                         Checked="NavCategoryChanged" />
+                            <RadioButton x:Name="NavDimensions"
+                                         Content="Dimensions"
+                                         Tag="M 3 7 H 21 M 3 17 H 21 M 7 3 V 21 M 17 3 V 21"
+                                         Style="{StaticResource SidebarNavButton}"
+                                         Checked="NavCategoryChanged" />
+
+                            <TextBlock Text="BEHAVIOR" Style="{StaticResource SidebarGroupLabel}" />
+                            <RadioButton x:Name="NavGeneral"
+                                         Content="General"
+                                         Tag="M 4 6 H 20 M 4 12 H 20 M 4 18 H 20 M 9 4 V 8 M 15 10 V 14 M 11 16 V 20"
+                                         Style="{StaticResource SidebarNavButton}"
+                                         Checked="NavCategoryChanged" />
+                            <RadioButton x:Name="NavGaming"
+                                         Content="Gaming"
+                                         Tag="M 6 9 H 18 A 4 4 0 0 1 22 13 L 21 18 A 2 2 0 0 1 18 19 L 15 16 H 9 L 6 19 A 2 2 0 0 1 3 18 L 2 13 A 4 4 0 0 1 6 9 Z M 7 13 H 11 M 9 11 V 15 M 16 12 H 16.1 M 18 14 H 18.1"
+                                         Style="{StaticResource SidebarNavButton}"
+                                         Checked="NavCategoryChanged" />
+                            <RadioButton x:Name="NavMusicRules"
+                                         Content="Music &amp; Rules"
+                                         Tag="M 9 18 V 5 L 21 3 V 16 M 6 18 A 3 3 0 1 0 9 21 A 3 3 0 1 0 6 18 M 18 16 A 3 3 0 1 0 21 19 A 3 3 0 1 0 18 16"
+                                         Style="{StaticResource SidebarNavButton}"
+                                         Checked="NavCategoryChanged" />
+                            <RadioButton x:Name="NavKeys"
+                                         Content="Shortcuts"
+                                         Tag="M 3 7 H 21 A 2 2 0 0 1 23 9 V 16 A 2 2 0 0 1 21 18 H 3 A 2 2 0 0 1 1 16 V 9 A 2 2 0 0 1 3 7 Z M 5 11 H 7 M 9 11 H 11 M 13 11 H 15 M 17 11 H 19 M 7 15 H 17"
+                                         Style="{StaticResource SidebarNavButton}"
+                                         Checked="NavCategoryChanged" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+
+            <!-- RIGHT MAIN PANE -->
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="44" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- INTEGRATED CUSTOM CHROME HEADER -->
+                <Border Grid.Row="0"
+                        BorderBrush="{DynamicResource DividerBrush}"
+                        BorderThickness="0,0,0,1"
+                        Padding="22,0,10,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="PageTitleText" Text="Appearance" FontSize="15.5" FontWeight="SemiBold" />
                         </StackPanel>
 
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="140" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="52" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Island Top Gap" />
-                            <Slider x:Name="IslandGapSlider" Grid.Column="1" Minimum="0" Maximum="40" TickFrequency="1"
-                                    IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
-                            <TextBlock x:Name="IslandGapValue" Grid.Column="2" HorizontalAlignment="Right" />
-                        </Grid>
+                        <CheckBox x:Name="HeaderPinOpenCheck"
+                                  Grid.Column="1"
+                                  Style="{StaticResource HeaderTogglePill}"
+                                  VerticalAlignment="Center"
+                                  Margin="0,0,12,0"
+                                  Content="Keep Island Open"
+                                  Checked="HeaderPinOpenChanged"
+                                  Unchecked="HeaderPinOpenChanged" />
 
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="140" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="52" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Horizontal Offset" />
-                            <Slider x:Name="HorizontalOffsetSlider" Grid.Column="1" Minimum="-600" Maximum="600" TickFrequency="2"
-                                    IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
-                            <TextBlock x:Name="HorizontalOffsetValue" Grid.Column="2" HorizontalAlignment="Right" />
-                        </Grid>
-
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="140" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="52" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Vertical Offset" />
-                            <Slider x:Name="VerticalOffsetSlider" Grid.Column="1" Minimum="0" Maximum="80" TickFrequency="1"
-                                    IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
-                            <TextBlock x:Name="VerticalOffsetValue" Grid.Column="2" HorizontalAlignment="Right" />
-                        </Grid>
-                    </StackPanel>
+                        <!-- Crisp 1.5px Vector Caption Controls -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource CaptionButton}" Click="MinimizeWindowClicked" ToolTip="Minimize">
+                                <Path Data="M 0 0 H 10"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.4"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round" />
+                            </Button>
+                            <Button Style="{StaticResource CaptionButton}" Click="MaximizeRestoreClicked" ToolTip="Maximize / Restore">
+                                <Path x:Name="MaxRestoreIcon"
+                                      Data="M 0.75 0.75 H 9.25 V 9.25 H 0.75 Z"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.35"
+                                      StrokeLineJoin="Round" />
+                            </Button>
+                            <Button Style="{StaticResource CaptionCloseButton}" Click="CloseWindowClicked" ToolTip="Close">
+                                <Path Data="M 1 1 L 9 9 M 9 1 L 1 9"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.4"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
                 </Border>
 
-                <!-- Sizes -->
-                <TextBlock Text="DIMENSIONS" Style="{StaticResource SectionHeader}" />
-                <Border Style="{StaticResource CardBorder}">
-                    <StackPanel>
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="140" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="52" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Collapsed Width" />
-                            <Slider x:Name="CollapsedWidthSlider" Grid.Column="1" Minimum="110" Maximum="360" TickFrequency="2"
-                                    IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
-                            <TextBlock x:Name="CollapsedWidthValue" Grid.Column="2" HorizontalAlignment="Right" />
+                <!-- LIVE DESKTOP PREVIEW CARD -->
+                <Border x:Name="PreviewWallpaperCard"
+                        Grid.Row="1"
+                        CornerRadius="14"
+                        ClipToBounds="True"
+                        Height="156"
+                        Margin="22,14,22,10"
+                        BorderBrush="{DynamicResource BorderBrushSubtle}"
+                        BorderThickness="1">
+                    <Grid>
+                        <!-- Rich Nocturnal Aurora Desktop Wallpaper -->
+                        <Grid x:Name="PreviewWallpaperSource" IsHitTestVisible="False">
+                            <Grid.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#0D142B" Offset="0" />
+                                    <GradientStop Color="#1A356B" Offset="0.48" />
+                                    <GradientStop Color="#2B679E" Offset="0.82" />
+                                    <GradientStop Color="#14233C" Offset="1" />
+                                </LinearGradientBrush>
+                            </Grid.Background>
+                            <Border Width="320" Height="160" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="-90,-70,0,0" CornerRadius="160">
+                                <Border.Background>
+                                    <RadialGradientBrush>
+                                        <GradientStop Color="#776366F1" Offset="0" />
+                                        <GradientStop Color="#006366F1" Offset="1" />
+                                    </RadialGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <Border Width="280" Height="150" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="140,-50,0,0" CornerRadius="140">
+                                <Border.Background>
+                                    <RadialGradientBrush>
+                                        <GradientStop Color="#6638BDF8" Offset="0" />
+                                        <GradientStop Color="#0038BDF8" Offset="1" />
+                                    </RadialGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <Border Width="220" Height="120" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-40,-40" CornerRadius="110">
+                                <Border.Background>
+                                    <RadialGradientBrush>
+                                        <GradientStop Color="#44F472B6" Offset="0" />
+                                        <GradientStop Color="#00F472B6" Offset="1" />
+                                    </RadialGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center" Margin="16,0,0,18" Opacity="0.24">
+                                <Border Width="20" Height="20" CornerRadius="5.5" Background="#FFFFFF" Margin="0,0,0,7" />
+                                <Border Width="20" Height="20" CornerRadius="5.5" Background="#FFFFFF" />
+                            </StackPanel>
                         </Grid>
 
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="140" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="52" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Collapsed Height" />
-                            <Slider x:Name="CollapsedHeightSlider" Grid.Column="1" Minimum="22" Maximum="56" TickFrequency="1"
-                                    IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
-                            <TextBlock x:Name="CollapsedHeightValue" Grid.Column="2" HorizontalAlignment="Right" />
-                        </Grid>
+                        <!-- Lightweight GPU-native Frosted Glass Tint Layer (zero CPU BlurEffect overhead) -->
+                        <Border x:Name="MiniPreviewBlurLayer"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Top"
+                                Width="192"
+                                Height="28"
+                                CornerRadius="0,0,14,14"
+                                IsHitTestVisible="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#28FFFFFF" Offset="0" />
+                                    <GradientStop Color="#0DFFFFFF" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                        <Border x:Name="MiniPreviewGlassTint"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Top"
+                                Width="192"
+                                Height="28"
+                                CornerRadius="0,0,14,14"
+                                IsHitTestVisible="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#26FFFFFF" Offset="0" />
+                                    <GradientStop Color="#0AFFFFFF" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
 
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="140" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="52" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Collapsed Radius" />
-                            <Slider x:Name="CollapsedRadiusSlider" Grid.Column="1" Minimum="4" Maximum="28" TickFrequency="1"
-                                    IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
-                            <TextBlock x:Name="CollapsedRadiusValue" Grid.Column="2" HorizontalAlignment="Right" />
-                        </Grid>
+                        <!-- Live Miniature Notch / Island Preview -->
+                        <Border x:Name="MiniPreviewShell"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Top"
+                                Width="192"
+                                Height="28"
+                                CornerRadius="0,0,14,14"
+                                Background="#CC10131A"
+                                BorderBrush="#3AFFFFFF"
+                                BorderThickness="1,0,1,1"
+                                Padding="10,6">
+                            <Grid>
+                                <!-- Resting compact preview -->
+                                <Grid x:Name="MiniRestingContent">
+                                    <Border Width="18" Height="18" CornerRadius="5" HorizontalAlignment="Left"
+                                            Background="#FF0B0D12" BorderBrush="#33FFFFFF" BorderThickness="1">
+                                        <Canvas Width="10" Height="10" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Rectangle Canvas.Left="1" Canvas.Top="1.5" Width="1.5" Height="7" Fill="#FFFFFF" />
+                                            <Rectangle Canvas.Left="2.6" Canvas.Top="3" Width="1.5" Height="1.5" Fill="#FFFFFF" />
+                                            <Rectangle Canvas.Left="4.2" Canvas.Top="4.5" Width="1.5" Height="1.5" Fill="#FFFFFF" />
+                                            <Rectangle Canvas.Left="5.8" Canvas.Top="3" Width="1.5" Height="1.5" Fill="#FFFFFF" />
+                                            <Rectangle Canvas.Left="7.4" Canvas.Top="1.5" Width="1.5" Height="5" Fill="#FFFFFF" />
+                                            <Rectangle x:Name="MiniRestingBrandDot" Canvas.Left="7.4" Canvas.Top="7.2" Width="1.5" Height="1.5" Fill="{DynamicResource AccentBrush}" />
+                                        </Canvas>
+                                    </Border>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <Border Width="2.5" Height="6" CornerRadius="1" Background="#FFEFEDE8" Margin="1.2,0" />
+                                        <Border Width="2.5" Height="11" CornerRadius="1" Background="#FFEFEDE8" Margin="1.2,0" />
+                                        <Border Width="2.5" Height="7.5" CornerRadius="1" Background="#FFEFEDE8" Margin="1.2,0" />
+                                        <Border Width="2.5" Height="10" CornerRadius="1" Background="#FFEFEDE8" Margin="1.2,0" />
+                                    </StackPanel>
+                                </Grid>
 
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="140" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="52" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Expanded Width" />
-                            <Slider x:Name="ExpandedWidthSlider" Grid.Column="1" Minimum="260" Maximum="720" TickFrequency="4"
-                                    IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
-                            <TextBlock x:Name="ExpandedWidthValue" Grid.Column="2" HorizontalAlignment="Right" />
-                        </Grid>
+                                <!-- Open card preview (1.5px vector icons, zero ellipses, zero text buttons) -->
+                                <Grid x:Name="MiniOpenContent" Visibility="Collapsed">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="18" />
+                                        <RowDefinition Height="*" />
+                                        <RowDefinition Height="12" />
+                                    </Grid.RowDefinitions>
+                                    <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Border Background="#24FFFFFF" CornerRadius="4.5" Padding="5,2" Margin="2,0">
+                                            <Path Data="M 4 9 V 2 L 10 1 V 8 M 2.5 9 A 1.5 1.5 0 1 0 4 10.5 M 8.5 8 A 1.5 1.5 0 1 0 10 9.5"
+                                                  Stroke="#FFFFFF" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  Width="9" Height="9" Stretch="Uniform" />
+                                        </Border>
+                                        <Border Background="Transparent" CornerRadius="4.5" Padding="5,2" Margin="2,0" Opacity="0.55">
+                                            <Path Data="M 2 3 L 5 6 L 2 9 M 6.5 9 H 10"
+                                                  Stroke="#FFFFFF" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  Width="9" Height="9" Stretch="Uniform" />
+                                        </Border>
+                                        <Border Background="Transparent" CornerRadius="4.5" Padding="5,2" Margin="2,0" Opacity="0.55">
+                                            <Path Data="M 2 2 H 5 V 5 H 2 Z M 7 2 H 10 V 5 H 7 Z M 2 7 H 5 V 10 H 2 Z M 7 7 H 10 V 10 H 7 Z"
+                                                  Stroke="#FFFFFF" StrokeThickness="1.2" StrokeLineJoin="Round"
+                                                  Width="9" Height="9" Stretch="Uniform" />
+                                        </Border>
+                                        <Border Background="Transparent" CornerRadius="4.5" Padding="5,2" Margin="2,0" Opacity="0.55">
+                                            <Path Data="M 6 1.5 A 3 3 0 0 0 3 4.5 V 7.5 L 2 9 H 10 L 9 7.5 V 4.5 A 3 3 0 0 0 6 1.5"
+                                                  Stroke="#FFFFFF" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  Width="9" Height="9" Stretch="Uniform" />
+                                        </Border>
+                                    </StackPanel>
 
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="140" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="52" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Expanded Height" />
-                            <Slider x:Name="ExpandedHeightSlider" Grid.Column="1" Minimum="90" Maximum="320" TickFrequency="4"
-                                    IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
-                            <TextBlock x:Name="ExpandedHeightValue" Grid.Column="2" HorizontalAlignment="Right" />
-                        </Grid>
+                                    <Grid Grid.Row="1" Margin="2,4,2,2">
+                                        <Border x:Name="MiniAlbumArt" Width="40" Height="40" CornerRadius="9" HorizontalAlignment="Left" Background="#55FFFFFF">
+                                            <Path Data="M 9 18 V 5 L 20 3 V 16 M 6 18 A 3 3 0 1 0 9 21 A 3 3 0 1 0 6 18 M 17 16 A 3 3 0 1 0 20 19 A 3 3 0 1 0 17 16"
+                                                  Stroke="#F2FFFFFF" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  Width="17" Height="17" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel Margin="48,2,46,0" VerticalAlignment="Center">
+                                            <TextBlock x:Name="MiniTrackTitle" Text="Lightfall" FontSize="12" FontWeight="SemiBold" Foreground="#FFFFFF" />
+                                            <TextBlock x:Name="MiniTrackArtist" Text="MyNotch Audio" FontSize="10" Foreground="#B8FFFFFF" Margin="0,1,0,0" />
+                                        </StackPanel>
+                                        <Border Width="26" Height="26" CornerRadius="13" Background="#F4FFFFFF"
+                                                HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0">
+                                            <Path Data="M 1.5 1 V 9 M 6.5 1 V 9"
+                                                  Stroke="#0C0E14" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  Width="8" Height="10" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                    </Grid>
+                                    <Border Grid.Row="2" Height="3" CornerRadius="1.5" Background="#36FFFFFF" VerticalAlignment="Center" Margin="2,0">
+                                        <Border x:Name="MiniProgressFill" Width="130" HorizontalAlignment="Left" CornerRadius="1.5" Background="#FF1D6FF2" />
+                                    </Border>
+                                </Grid>
+                            </Grid>
+                        </Border>
 
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="140" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="52" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Expanded Radius" />
-                            <Slider x:Name="ExpandedRadiusSlider" Grid.Column="1" Minimum="8" Maximum="40" TickFrequency="1"
-                                    IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
-                            <TextBlock x:Name="ExpandedRadiusValue" Grid.Column="2" HorizontalAlignment="Right" />
+                        <!-- Bottom caption + Resting | Open segmented toggle -->
+                        <Grid VerticalAlignment="Bottom" Margin="14,0,14,10">
+                            <TextBlock Text="Live desktop preview"
+                                       FontSize="11"
+                                       FontWeight="Medium"
+                                       Foreground="#D8FFFFFF"
+                                       HorizontalAlignment="Left" />
+                            <Border HorizontalAlignment="Right"
+                                    Background="#7A0B0D14"
+                                    BorderBrush="#2EFFFFFF"
+                                    BorderThickness="1"
+                                    CornerRadius="9"
+                                    Padding="2">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="PreviewRestingRadio"
+                                                 Content="Resting"
+                                                 Style="{StaticResource SegmentedPillRadio}"
+                                                 Padding="10,3"
+                                                 IsChecked="True"
+                                                 Checked="PreviewModeChanged" />
+                                    <RadioButton x:Name="PreviewOpenRadio"
+                                                 Content="Open"
+                                                 Style="{StaticResource SegmentedPillRadio}"
+                                                 Padding="10,3"
+                                                 Checked="PreviewModeChanged" />
+                                </StackPanel>
+                            </Border>
                         </Grid>
-                    </StackPanel>
+                    </Grid>
                 </Border>
 
-                <!-- Colors -->
-                <TextBlock Text="COLORS &amp; PRESETS" Style="{StaticResource SectionHeader}" />
-                <Border Style="{StaticResource CardBorder}">
+                <!-- SCROLLABLE SETTINGS PAGES -->
+                <ScrollViewer x:Name="SettingsScrollViewer"
+                              Grid.Row="2"
+                              VerticalScrollBarVisibility="Auto"
+                              Padding="22,0,16,8">
                     <StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                            <TextBlock Text="Quick Themes:" Width="140" />
-                            <Button Content="Obsidian" Margin="0,0,6,0" Click="ApplyObsidianPreset" />
-                            <Button Content="Midnight" Margin="0,0,6,0" Click="ApplyMidnightPreset" />
-                            <Button Content="Emerald" Margin="0,0,6,0" Click="ApplyEmeraldPreset" />
-                            <Button Content="Rose" Click="ApplyRosePreset" />
+                        <!-- PAGE 0: GENERAL -->
+                        <StackPanel x:Name="PageGeneral" Visibility="Collapsed">
+                            <TextBlock Text="STARTUP &amp; ONBOARDING" Style="{StaticResource SectionLabel}" Margin="2,4,0,8" />
+
+                            <Border Style="{StaticResource CardBorder}" Tag="startup launch default tab start setup onboarding permissions">
+                                <StackPanel>
+                                    <CheckBox x:Name="LaunchOnStartupCheck"
+                                              Content="Launch MyNotch automatically when Windows starts"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="216" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Start tab" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock Text="Which tab opens when you hover or press the toggle shortcut." Style="{StaticResource SettingDesc}" />
+                                        </StackPanel>
+                                        <ComboBox x:Name="DefaultTabCombo" Grid.Column="1" VerticalAlignment="Center"
+                                                  SelectionChanged="ComboSelectionChanged" />
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Setup &amp; permissions" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock Text="Re-run the onboarding flow to check notifications, location, and startup access." Style="{StaticResource SettingDesc}" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Content="Open Setup Wizard…" VerticalAlignment="Center" Click="OpenSetupWizardClicked" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="ISLAND MODULES &amp; INTEGRATIONS" Style="{StaticResource SectionLabel}" />
+
+                            <Border Style="{StaticResource CardBorder}" Tag="modules web agents shelf clipboard widgets controls launcher calls privacy mic loopback api deck">
+                                <StackPanel>
+                                    <TextBlock Text="Active notch modules" Style="{StaticResource SettingTitle}" />
+                                    <TextBlock Text="Select which tools appear in the island's top navigation bar." Style="{StaticResource SettingDesc}" Margin="0,2,0,12" />
+
+                                    <!-- 3x3 Interactive Bento Module Grid -->
+                                    <UniformGrid Columns="3" Margin="-4,0,-4,2">
+                                        <CheckBox x:Name="ModWebCheck"
+                                                  Style="{StaticResource ModuleTileCheckBox}"
+                                                  Content="Web drawer"
+                                                  Tag="M 12 2 A 10 10 0 1 0 12 22 A 10 10 0 1 0 12 2 M 2 12 H 22 M 12 2 A 15 15 0 0 1 16 12 A 15 15 0 0 1 12 22 A 15 15 0 0 1 8 12 A 15 15 0 0 1 12 2"
+                                                  Checked="ControlChanged" Unchecked="ControlChanged" />
+                                        <CheckBox x:Name="ModAgentsCheck"
+                                                  Style="{StaticResource ModuleTileCheckBox}"
+                                                  Content="AI agents"
+                                                  Tag="M 4 17 L 10 11 L 4 5 M 12 19 H 20"
+                                                  Checked="ControlChanged" Unchecked="ControlChanged" />
+                                        <CheckBox x:Name="ModShelfCheck"
+                                                  Style="{StaticResource ModuleTileCheckBox}"
+                                                  Content="File shelf &amp; QR"
+                                                  Tag="M 3 7 A 2 2 0 0 1 5 5 H 9 L 11 7 H 19 A 2 2 0 0 1 21 9 V 17 A 2 2 0 0 1 19 19 H 5 A 2 2 0 0 1 3 17 Z"
+                                                  Checked="ControlChanged" Unchecked="ControlChanged" />
+                                        <CheckBox x:Name="ModClipboardCheck"
+                                                  Style="{StaticResource ModuleTileCheckBox}"
+                                                  Content="Clipboard history"
+                                                  Tag="M 9 3 H 15 A 1 1 0 0 1 16 4 V 6 H 8 V 4 A 1 1 0 0 1 9 3 Z M 8 5 H 6 A 2 2 0 0 0 4 7 V 19 A 2 2 0 0 0 6 21 H 18 A 2 2 0 0 0 20 19 V 7 A 2 2 0 0 0 18 5 H 16"
+                                                  Checked="ControlChanged" Unchecked="ControlChanged" />
+                                        <CheckBox x:Name="ModWidgetsCheck"
+                                                  Style="{StaticResource ModuleTileCheckBox}"
+                                                  Content="Widgets &amp; Focus"
+                                                  Tag="M 3 3 H 10 V 10 H 3 Z M 14 3 H 21 V 10 H 14 Z M 3 14 H 10 V 21 H 3 Z M 14 14 H 21 V 21 H 14 Z"
+                                                  Checked="ControlChanged" Unchecked="ControlChanged" />
+                                        <CheckBox x:Name="ModControlsCheck"
+                                                  Style="{StaticResource ModuleTileCheckBox}"
+                                                  Content="Quick controls"
+                                                  Tag="M 4 6 H 20 M 4 12 H 20 M 4 18 H 20 M 9 4 V 8 M 15 10 V 14 M 11 16 V 20"
+                                                  Checked="ControlChanged" Unchecked="ControlChanged" />
+                                        <CheckBox x:Name="ModLauncherCheck"
+                                                  Style="{StaticResource ModuleTileCheckBox}"
+                                                  Content="Launcher &amp; capture"
+                                                  Tag="M 5 3 L 19 12 L 5 21 Z"
+                                                  Checked="ControlChanged" Unchecked="ControlChanged" />
+                                        <CheckBox x:Name="ModCallsCheck"
+                                                  Style="{StaticResource ModuleTileCheckBox}"
+                                                  Content="Calls &amp; mic mute"
+                                                  Tag="M 12 2 A 3 3 0 0 0 9 5 V 11 A 3 3 0 0 0 15 11 V 5 A 3 3 0 0 0 12 2 Z M 19 10 V 11 A 7 7 0 0 1 5 11 V 10 M 12 18 V 22 M 8 22 H 16"
+                                                  Checked="ControlChanged" Unchecked="ControlChanged" />
+                                        <CheckBox x:Name="ModDeckCheck"
+                                                  Style="{StaticResource ModuleTileCheckBox}"
+                                                  Content="PC Deck remote"
+                                                  Tag="M 7 2 H 17 A 2 2 0 0 1 19 4 V 20 A 2 2 0 0 1 17 22 H 7 A 2 2 0 0 1 5 20 V 4 A 2 2 0 0 1 7 2 Z M 10 18 H 14"
+                                                  Checked="ControlChanged" Unchecked="ControlChanged" />
+                                    </UniformGrid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <CheckBox x:Name="PrivacySensorDotCheck"
+                                              Content="Show privacy sensor indicator when microphone or camera is active"
+                                              Margin="0,0,0,6"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+                                    <CheckBox x:Name="LoopbackApiCheck"
+                                              Content="Enable local loopback API (http://127.0.0.1:47823/notify &amp; /agent)"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="WIDGETS &amp; WORLD CLOCK" Style="{StaticResource SectionLabel}" />
+
+                            <Border Style="{StaticResource CardBorder}" Tag="widgets clock calendar weather todo focus battery cpu gpu ram pc stats">
+                                <StackPanel>
+                                    <TextBlock Text="Pick four widgets for the 2×2 grid" Style="{StaticResource SettingTitle}" />
+                                    <TextBlock Text="Choose which MyNotch widgets appear in each quadrant, or apply a preset layout below."
+                                               Style="{StaticResource SettingDesc}" Margin="0,2,0,12" />
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="12" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="10" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <StackPanel Grid.Row="0" Grid.Column="0">
+                                            <TextBlock Text="Top-left" Style="{StaticResource SettingDesc}" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="WidgetSlot0Combo" SelectionChanged="ComboSelectionChanged" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Row="0" Grid.Column="2">
+                                            <TextBlock Text="Top-right" Style="{StaticResource SettingDesc}" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="WidgetSlot1Combo" SelectionChanged="ComboSelectionChanged" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Row="2" Grid.Column="0">
+                                            <TextBlock Text="Bottom-left" Style="{StaticResource SettingDesc}" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="WidgetSlot2Combo" SelectionChanged="ComboSelectionChanged" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Row="2" Grid.Column="2">
+                                            <TextBlock Text="Bottom-right" Style="{StaticResource SettingDesc}" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="WidgetSlot3Combo" SelectionChanged="ComboSelectionChanged" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <WrapPanel>
+                                        <Button Content="Preset: Clock · To do · Weather · Battery" Margin="0,0,8,4" Click="WidgetPresetClassicClicked" />
+                                        <Button Content="Preset: Calendar · Focus · Weather · PC Stats" Margin="0,0,8,4" Click="WidgetPresetFocusStatsClicked" />
+                                    </WrapPanel>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="240" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="World clock city" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock Text="Displayed on the secondary row of the Clock widget." Style="{StaticResource SettingDesc}" />
+                                        </StackPanel>
+                                        <ComboBox x:Name="WorldClockCombo" Grid.Column="1" VerticalAlignment="Center" SelectionChanged="ComboSelectionChanged" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="LOCAL AREA &amp; WEATHER" Style="{StaticResource SectionLabel}" />
+
+                            <Border Style="{StaticResource CardBorder}" Tag="location area weather temperature current city privacy">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Show your current area and weather" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock Text="After you enable Windows location, MyNotch sends coordinates rounded to about 100 m to OpenStreetMap Nominatim for your area name and Open-Meteo for current weather. Refreshes every 30 minutes while open."
+                                                       Style="{StaticResource SettingDesc}" />
+                                        </StackPanel>
+                                        <Button x:Name="EnableLocalWeatherButton" Grid.Column="1" Content="Enable local weather" VerticalAlignment="Center"
+                                                Click="EnableLocalWeatherClicked" />
+                                    </Grid>
+                                    <TextBlock x:Name="LocalWeatherStatusText" Style="{StaticResource SettingDesc}" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="SCREENSHOTS, RECORDINGS &amp; SCREEN SHARING" Style="{StaticResource SectionLabel}" />
+
+                            <Border Style="{StaticResource CardBorder}" Tag="screenshot screenshots capture visibility recording screen share">
+                                <StackPanel>
+                                    <TextBlock Text="Screenshots &amp; screen recording" Style="{StaticResource SettingTitle}" />
+                                    <TextBlock Text="Choose whether MyNotch appears in screenshots, screen shares, and recordings. Smart keeps Acrylic &amp; solid themes visible, and enables optical lens glass on Liquid/Candy Glass (auto-revealing on PrintScreen or Win+Shift+S)."
+                                               Style="{StaticResource SettingDesc}" Margin="0,2,0,12" />
+                                    <Border Style="{StaticResource SegTrackBorder}" HorizontalAlignment="Left">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="CaptureVisibleRadio" Content="Always visible" Style="{StaticResource SegmentedPillRadio}" Checked="ControlChanged" />
+                                            <RadioButton x:Name="CaptureAutoRadio" Content="Smart" Style="{StaticResource SegmentedPillRadio}" Checked="ControlChanged" />
+                                            <RadioButton x:Name="CaptureHiddenRadio" Content="Always hidden" Style="{StaticResource SegmentedPillRadio}" Checked="ControlChanged" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="STATUS HUD POP-UPS" Style="{StaticResource SectionLabel}" />
+
+                            <Border Style="{StaticResource CardBorder}" Tag="hud popup volume brightness caps lock num scroll battery charging">
+                                <StackPanel>
+                                    <CheckBox x:Name="EnableStatusHudCheck"
+                                              Content="Show compact notch HUD pop-ups for Volume, Brightness, Caps/Num/Scroll Lock, and Power"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="170" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="HUD display duration" Style="{StaticResource SettingTitle}" />
+                                        <Slider x:Name="HudDurationSlider" Grid.Column="1" Minimum="700" Maximum="4000" TickFrequency="100"
+                                                IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
+                                        <Border Grid.Column="2" Style="{StaticResource ValuePillBorder}">
+                                            <TextBlock x:Name="HudDurationValue" Style="{StaticResource ValuePillText}" />
+                                        </Border>
+                                    </Grid>
+
+                                    <Button Content="Test Volume HUD Pop-up" HorizontalAlignment="Left" Click="TestHudClicked" />
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="NOTIFICATIONS MIRROR &amp; REMINDERS" Style="{StaticResource SectionLabel}" />
+
+                            <Border Style="{StaticResource CardBorder}" Tag="notifications alerts toast mirror reminder timer snooze">
+                                <StackPanel>
+                                    <CheckBox x:Name="EnableNotificationMirrorCheck"
+                                              Content="Mirror Windows Toast notifications inside the Alerts tab"
+                                              Margin="0,0,0,6"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+                                    <CheckBox x:Name="NotificationBannerCheck"
+                                              Content="Slide-down compact alert banner when notifications or due reminders arrive"
+                                              Margin="0,0,0,6"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+                                    <TextBlock x:Name="NotificationStatusText" Style="{StaticResource SettingDesc}" Margin="0,0,0,12" />
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="72" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="ReminderTitleBox" Margin="0,0,8,0" ToolTip="Reminder message" />
+                                        <TextBox x:Name="ReminderMinutesBox" Grid.Column="1" Text="10" Margin="0,0,8,0" ToolTip="Minutes from now" />
+                                        <Button Grid.Column="2" Content="Add Reminder (min)" Click="AddReminderClicked" />
+                                    </Grid>
+
+                                    <Button Content="Test Alert Banner" HorizontalAlignment="Left" Click="TestNotificationClicked" />
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="SOFTWARE UPDATES" Style="{StaticResource SectionLabel}" />
+
+                            <Border Style="{StaticResource CardBorder}" Tag="update version github release download install check upgrade latest">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock x:Name="UpdateVersionTitle" Text="MyNotch v1.0.0" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock x:Name="UpdateStatusText" Text="Checks GitHub Releases for newer builds with SHA-256 verification." Style="{StaticResource SettingDesc}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button x:Name="CheckUpdatesBtn" Content="Check for Updates" Click="CheckUpdatesClicked" />
+                                            <Button x:Name="InstallUpdateBtn" Content="Download &amp; Install" Margin="8,0,0,0"
+                                                    Visibility="Collapsed" Click="InstallUpdateClicked"
+                                                    Background="{DynamicResource AccentBrush}" Foreground="White" BorderBrush="{DynamicResource AccentBrush}" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Border x:Name="UpdateNotesPanel" Visibility="Collapsed" Margin="0,12,0,0"
+                                            Padding="12,10" CornerRadius="10"
+                                            Background="{DynamicResource ControlFillBrush}"
+                                            BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1">
+                                        <StackPanel>
+                                            <TextBlock x:Name="UpdateNotesHeader" Text="What's new" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,4" />
+                                            <TextBlock x:Name="UpdateNotesText" TextWrapping="Wrap" FontSize="12" Opacity="0.86" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <StackPanel x:Name="UpdateProgressPanel" Visibility="Collapsed" Margin="0,12,0,0">
+                                        <ProgressBar x:Name="UpdateProgressBar" Height="6" Minimum="0" Maximum="100" Value="0" />
+                                        <TextBlock x:Name="UpdateProgressLabel" Style="{StaticResource SettingDesc}" Margin="0,6,0,0" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="DIAGNOSTICS &amp; MANAGEMENT" Style="{StaticResource SectionLabel}" />
+
+                            <Border Style="{StaticResource CardBorder}" Tag="diagnostics logs config export import backup restore report files">
+                                <StackPanel>
+                                    <WrapPanel>
+                                        <Button Content="Open Config Folder" Margin="0,0,8,8" Click="OpenConfigFolderClicked" />
+                                        <Button Content="Open Logs Folder" Margin="0,0,8,8" Click="OpenLogsFolderClicked" />
+                                        <Button Content="Export Profile" Margin="0,0,8,8" Click="ExportConfigClicked" />
+                                        <Button Content="Import Profile" Margin="0,0,8,8" Click="ImportConfigClicked" />
+                                        <Button Content="Save Diagnostics Report" Margin="0,0,0,8" Click="SaveDiagnosticsClicked" />
+                                    </WrapPanel>
+                                    <TextBlock x:Name="ManagementStatusText" Style="{StaticResource SettingDesc}" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
 
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="140" />
-                                <ColumnDefinition Width="28" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Background (#AARRGGBB)" />
-                            <Border x:Name="BgSwatch" Grid.Column="1" Width="20" Height="20" CornerRadius="5"
-                                    BorderBrush="#55FFFFFF" BorderThickness="1" HorizontalAlignment="Left" />
-                            <TextBox x:Name="BgHexBox" Grid.Column="2" TextChanged="ColorHexChanged" />
-                        </Grid>
+                        <!-- PAGE 1: APPEARANCE -->
+                        <StackPanel x:Name="PageAppearance">
+                            <TextBlock Text="FORM &amp; GEOMETRY" Style="{StaticResource SectionLabel}" Margin="2,4,0,8" />
 
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="140" />
-                                <ColumnDefinition Width="28" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Border (#AARRGGBB)" />
-                            <Border x:Name="BorderSwatch" Grid.Column="1" Width="20" Height="20" CornerRadius="5"
-                                    BorderBrush="#55FFFFFF" BorderThickness="1" HorizontalAlignment="Left" />
-                            <TextBox x:Name="BorderHexBox" Grid.Column="2" TextChanged="ColorHexChanged" />
-                        </Grid>
+                            <!-- Shape -->
+                            <Border Style="{StaticResource CardBorder}" Tag="shape island notch">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,16,0">
+                                        <TextBlock Text="Shape" Style="{StaticResource SettingTitle}" />
+                                        <TextBlock Text="Island floats just below the top edge, round all over. Notch hangs from the edge and curves into it, like a MacBook's."
+                                                   Style="{StaticResource SettingDesc}" />
+                                    </StackPanel>
+                                    <Border Grid.Column="1" Style="{StaticResource SegTrackBorder}" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="IslandModeRadio" Content="Island" Style="{StaticResource SegmentedPillRadio}"
+                                                         Checked="ControlChanged" />
+                                            <RadioButton x:Name="NotchModeRadio" Content="Notch" Style="{StaticResource SegmentedPillRadio}"
+                                                         Checked="ControlChanged" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                            </Border>
 
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="140" />
-                                <ColumnDefinition Width="28" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Accent (#AARRGGBB)" />
-                            <Border x:Name="AccentSwatch" Grid.Column="1" Width="20" Height="20" CornerRadius="5"
-                                    BorderBrush="#55FFFFFF" BorderThickness="1" HorizontalAlignment="Left" />
-                            <TextBox x:Name="AccentHexBox" Grid.Column="2" TextChanged="ColorHexChanged" />
-                        </Grid>
+                            <!-- Size & Open Size & Corners -->
+                            <Border Style="{StaticResource CardBorder}" Tag="size open corners roundness">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="220" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,12,0">
+                                            <TextBlock Text="Size" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock Text="The pill, the card and its text scale together." Style="{StaticResource SettingDesc}" />
+                                        </StackPanel>
+                                        <Slider x:Name="SizePercentSlider" Grid.Column="1" Minimum="75" Maximum="140" TickFrequency="2"
+                                                IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
+                                        <Border Grid.Column="2" Style="{StaticResource ValuePillBorder}">
+                                            <TextBlock x:Name="SizePercentValue" Style="{StaticResource ValuePillText}" />
+                                        </Border>
+                                    </Grid>
 
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="140" />
-                                <ColumnDefinition Width="28" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Text (#AARRGGBB)" />
-                            <Border x:Name="TextSwatch" Grid.Column="1" Width="20" Height="20" CornerRadius="5"
-                                    BorderBrush="#55FFFFFF" BorderThickness="1" HorizontalAlignment="Left" />
-                            <TextBox x:Name="TextHexBox" Grid.Column="2" TextChanged="ColorHexChanged" />
-                        </Grid>
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="220" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,12,0">
+                                            <TextBlock Text="Open size" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock Text="How big the island grows when it opens." Style="{StaticResource SettingDesc}" />
+                                        </StackPanel>
+                                        <Slider x:Name="OpenSizePercentSlider" Grid.Column="1" Minimum="80" Maximum="150" TickFrequency="2"
+                                                IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
+                                        <Border Grid.Column="2" Style="{StaticResource ValuePillBorder}">
+                                            <TextBlock x:Name="OpenSizePercentValue" Style="{StaticResource ValuePillText}" />
+                                        </Border>
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="220" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,12,0">
+                                            <TextBlock Text="Corners" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock Text="How round the corners are, from square to fully round." Style="{StaticResource SettingDesc}" />
+                                        </StackPanel>
+                                        <Slider x:Name="CornersPercentSlider" Grid.Column="1" Minimum="0" Maximum="100" TickFrequency="2"
+                                                IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
+                                        <Border Grid.Column="2" Style="{StaticResource ValuePillBorder}">
+                                            <TextBlock x:Name="CornersPercentValue" Style="{StaticResource ValuePillText}" />
+                                        </Border>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="SURFACE &amp; ACCENT" Style="{StaticResource SectionLabel}" />
+
+                            <!-- Surface -->
+                            <Border Style="{StaticResource CardBorder}" Tag="surface theme black graphite glass acrylic rose lavender peach sakura candy pure white">
+                                <StackPanel>
+                                    <TextBlock Text="Surface material" Style="{StaticResource SettingTitle}" />
+                                    <TextBlock Text="Glass blends translucency and specular rim; Graphite is lighter black. Rosé, Lavender, Peach, Sakura and Candy glass are soft themes with their own accents."
+                                               Style="{StaticResource SettingDesc}" Margin="0,2,0,12" />
+                                    <Border Background="{DynamicResource SegTrackBrush}"
+                                            BorderBrush="{DynamicResource BorderBrushSubtle}"
+                                            BorderThickness="1"
+                                            CornerRadius="12"
+                                            Padding="5">
+                                        <WrapPanel x:Name="SurfaceSwatchesPanel" />
+                                    </Border>
+
+                                    <StackPanel x:Name="GlassSettingsPanel" Margin="0,14,0,0">
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="220" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Glass opacity" FontSize="12.5" FontWeight="Medium" />
+                                            <Slider x:Name="GlassOpacitySlider" Grid.Column="1" Minimum="8" Maximum="100" TickFrequency="2"
+                                                    IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
+                                            <Border Grid.Column="2" Style="{StaticResource ValuePillBorder}">
+                                                <TextBlock x:Name="GlassOpacityValue" Style="{StaticResource ValuePillText}" />
+                                            </Border>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="220" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Glass blur" FontSize="12.5" FontWeight="Medium" />
+                                            <Slider x:Name="GlassBlurSlider" Grid.Column="1" Minimum="2" Maximum="34" TickFrequency="1"
+                                                    IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
+                                            <Border Grid.Column="2" Style="{StaticResource ValuePillBorder}">
+                                                <TextBlock x:Name="GlassBlurValue" Style="{StaticResource ValuePillText}" />
+                                            </Border>
+                                        </Grid>
+
+                                        <CheckBox x:Name="LiveBackdropBlurCheck"
+                                                  Content="Live GPU backdrop blur &amp; edge refraction"
+                                                  Checked="ControlChanged" Unchecked="ControlChanged" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Accent & Font -->
+                            <Border Style="{StaticResource CardBorder}" Tag="accent color swatches font family typography">
+                                <StackPanel>
+                                    <TextBlock Text="Accent colour" Style="{StaticResource SettingTitle}" />
+                                    <TextBlock Text="Colours the notch visualizer, progress, level bars, and brand mark without altering Settings UI controls."
+                                               Style="{StaticResource SettingDesc}" Margin="0,2,0,12" />
+                                    <WrapPanel x:Name="AccentSwatchesPanel" Margin="0,0,0,10" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="180" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Custom Hex" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        <TextBox x:Name="AccentHexBox" Grid.Column="1" FontFamily="Cascadia Mono, Consolas, Segoe UI" TextChanged="ColorHexChanged" />
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="216" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Font" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock Text="Choose from 6 clean Windows typefaces for the island."
+                                                       Style="{StaticResource SettingDesc}" />
+                                        </StackPanel>
+                                        <ComboBox x:Name="FontCombo" Grid.Column="1" VerticalAlignment="Center"
+                                                  SelectionChanged="ComboSelectionChanged" />
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="216" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Lyrics font" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock Text="Choose a dedicated typeface for synced music lyrics."
+                                                       Style="{StaticResource SettingDesc}" />
+                                        </StackPanel>
+                                        <ComboBox x:Name="LyricsFontCombo" Grid.Column="1" VerticalAlignment="Center"
+                                                  SelectionChanged="ComboSelectionChanged" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="MOTION &amp; MUSIC CARD" Style="{StaticResource SectionLabel}" />
+
+                            <!-- Motion & Visualizer -->
+                            <Border Style="{StaticResource CardBorder}" Tag="motion fluid balanced battery saver visualizer pixels bars">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Motion" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock Text="Fluid moves at your screen's full refresh rate. Battery saver keeps it under 32 fps."
+                                                       Style="{StaticResource SettingDesc}" />
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Style="{StaticResource SegTrackBorder}" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton x:Name="MotionFluidRadio" Content="Fluid" Style="{StaticResource SegmentedPillRadio}"
+                                                             Checked="ControlChanged" />
+                                                <RadioButton x:Name="MotionBalancedRadio" Content="Balanced" Style="{StaticResource SegmentedPillRadio}"
+                                                             Checked="ControlChanged" />
+                                                <RadioButton x:Name="MotionBatteryRadio" Content="Battery saver" Style="{StaticResource SegmentedPillRadio}"
+                                                             Checked="ControlChanged" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Visualizer" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock Text="What plays beside the artwork on the pill while music plays: square pixels or smooth rounded bars."
+                                                       Style="{StaticResource SettingDesc}" />
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Style="{StaticResource SegTrackBorder}" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton x:Name="VizPixelsRadio" Content="Pixels" Style="{StaticResource SegmentedPillRadio}"
+                                                             Checked="ControlChanged" />
+                                                <RadioButton x:Name="VizBarsRadio" Content="Bars" Style="{StaticResource SegmentedPillRadio}"
+                                                             Checked="ControlChanged" />
+                                                <RadioButton x:Name="VizOffRadio" Content="Off" Style="{StaticResource SegmentedPillRadio}"
+                                                             Checked="ControlChanged" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Music Card -->
+                            <Border Style="{StaticResource CardBorder}" Tag="music card background album colours plain progress bar wave pixels comet song shape simple">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Music card background" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock Text="Behind the music card: the cover's colours in soft streaks, or the island's plain surface."
+                                                       Style="{StaticResource SettingDesc}" />
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Style="{StaticResource SegTrackBorder}" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton x:Name="BgAlbumRadio" Content="Album colours" Style="{StaticResource SegmentedPillRadio}"
+                                                             Checked="ControlChanged" />
+                                                <RadioButton x:Name="BgPlainRadio" Content="Plain" Style="{StaticResource SegmentedPillRadio}"
+                                                             Checked="ControlChanged" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <TextBlock Text="Progress bar" Style="{StaticResource SettingTitle}" />
+                                    <TextBlock Text="Wave ripples while playing; Pixels shimmer; Comet sheds sparks; Song shape draws bars; Simple is a flat line."
+                                               Style="{StaticResource SettingDesc}" Margin="0,2,0,10" />
+                                    <Border Style="{StaticResource SegTrackBorder}" HorizontalAlignment="Left">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="ProgWaveRadio" Content="Wave" Style="{StaticResource SegmentedPillRadio}"
+                                                         Checked="ControlChanged" />
+                                            <RadioButton x:Name="ProgPixelsRadio" Content="Pixels" Style="{StaticResource SegmentedPillRadio}"
+                                                         Checked="ControlChanged" />
+                                            <RadioButton x:Name="ProgCometRadio" Content="Comet" Style="{StaticResource SegmentedPillRadio}"
+                                                         Checked="ControlChanged" />
+                                            <RadioButton x:Name="ProgSongShapeRadio" Content="Song shape" Style="{StaticResource SegmentedPillRadio}"
+                                                         Checked="ControlChanged" />
+                                            <RadioButton x:Name="ProgSimpleRadio" Content="Simple" Style="{StaticResource SegmentedPillRadio}"
+                                                         Checked="ControlChanged" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- PAGE 2: ISLAND -->
+                        <StackPanel x:Name="PageIsland" Visibility="Collapsed">
+                            <TextBlock Text="MONITOR &amp; POSITION" Style="{StaticResource SectionLabel}" Margin="2,4,0,8" />
+
+                            <Border Style="{StaticResource CardBorder}" Tag="monitor display screen side left center right gap top edge concave fillets radius">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="180" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Monitor" Style="{StaticResource SettingTitle}" />
+                                        <ComboBox x:Name="MonitorCombo" Grid.Column="1" SelectionChanged="ComboSelectionChanged" />
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Screen side" Style="{StaticResource SettingTitle}" />
+                                        <Border Grid.Column="1" Style="{StaticResource SegTrackBorder}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton x:Name="PlaceLeftRadio" Content="Left" Style="{StaticResource SegmentedPillRadio}" Checked="ControlChanged" />
+                                                <RadioButton x:Name="PlaceCenterRadio" Content="Center" Style="{StaticResource SegmentedPillRadio}" Checked="ControlChanged" />
+                                                <RadioButton x:Name="PlaceRightRadio" Content="Right" Style="{StaticResource SegmentedPillRadio}" Checked="ControlChanged" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="180" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Distance from top edge" FontSize="13" FontWeight="SemiBold" />
+                                        <Slider x:Name="IslandGapSlider" Grid.Column="1" Minimum="0" Maximum="40" TickFrequency="1"
+                                                IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
+                                        <Border Grid.Column="2" Style="{StaticResource ValuePillBorder}">
+                                            <TextBlock x:Name="IslandGapValue" Style="{StaticResource ValuePillText}" />
+                                        </Border>
+                                    </Grid>
+
+                                    <CheckBox x:Name="ConcaveFilletsCheck"
+                                              Content="Concave fillets — MacBook-style curved top ears (Notch mode)"
+                                              Margin="0,0,0,10"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="180" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Fillet radius" FontSize="13" FontWeight="SemiBold" />
+                                        <Slider x:Name="FilletRadiusSlider" Grid.Column="1" Minimum="0" Maximum="16" TickFrequency="1"
+                                                IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
+                                        <Border Grid.Column="2" Style="{StaticResource ValuePillBorder}">
+                                            <TextBlock x:Name="FilletRadiusValue" Style="{StaticResource ValuePillText}" />
+                                        </Border>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="RESTING FACE &amp; HOVER" Style="{StaticResource SectionLabel}" />
+
+                            <Border Style="{StaticResource CardBorder}" Tag="resting face idle clock 24 hour song title closed pill hidden hover wheel delay smoothing">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="180" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Resting face (idle)" Style="{StaticResource SettingTitle}" />
+                                        <ComboBox x:Name="RestingFaceCombo" Grid.Column="1" SelectionChanged="ComboSelectionChanged" />
+                                    </Grid>
+
+                                    <CheckBox x:Name="Clock24HourCheck" Content="Use 24-hour clock" Margin="0,0,0,4"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+                                    <CheckBox x:Name="SongTitleClosedCheck" Content="Show song title in closed pill" Margin="0,0,0,4"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+                                    <CheckBox x:Name="HiddenUntilHoverCheck" Content="Hidden until hover (top-edge handle)" Margin="0,0,0,4"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+                                    <CheckBox x:Name="ReverseWheelCheck" Content="Reverse mouse wheel tab switching"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="180" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Open delay" FontSize="13" FontWeight="SemiBold" />
+                                        <Slider x:Name="OpenDelaySlider" Grid.Column="1" Minimum="0" Maximum="500" TickFrequency="10"
+                                                IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
+                                        <Border Grid.Column="2" Style="{StaticResource ValuePillBorder}">
+                                            <TextBlock x:Name="OpenDelayValue" Style="{StaticResource ValuePillText}" />
+                                        </Border>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="180" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Collapse delay" FontSize="13" FontWeight="SemiBold" />
+                                        <Slider x:Name="CollapseDelaySlider" Grid.Column="1" Minimum="0" Maximum="600" TickFrequency="20"
+                                                IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
+                                        <Border Grid.Column="2" Style="{StaticResource ValuePillBorder}">
+                                            <TextBlock x:Name="CollapseDelayValue" Style="{StaticResource ValuePillText}" />
+                                        </Border>
+                                    </Grid>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="180" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Animation smoothing" FontSize="13" FontWeight="SemiBold" />
+                                        <Slider x:Name="SmoothingSlider" Grid.Column="1" Minimum="0.08" Maximum="0.55" TickFrequency="0.02"
+                                                IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
+                                        <Border Grid.Column="2" Style="{StaticResource ValuePillBorder}">
+                                            <TextBlock x:Name="SmoothingValue" Style="{StaticResource ValuePillText}" />
+                                        </Border>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- PAGE 2B: GAMING & FULLSCREEN -->
+                        <StackPanel x:Name="PageGaming" Visibility="Collapsed">
+                            <TextBlock Text="FULLSCREEN &amp; GAMING" Style="{StaticResource SectionLabel}" Margin="2,4,0,8" />
+
+                            <Border Style="{StaticResource CardBorder}" Tag="fullscreen video chrome browser pill handle hide game strip maximized">
+                                <StackPanel>
+                                    <TextBlock Text="When an app is fullscreen" Style="{StaticResource SettingTitle}" />
+                                    <TextBlock Text="Choose whether the notch shrinks into a slim top-edge handle (opens on hover), switches into a floating pill, stays normal, hides completely, or shows a telemetry strip."
+                                               Style="{StaticResource SettingDesc}" Margin="0,2,0,12" />
+                                    <Border Style="{StaticResource SegTrackBorder}" HorizontalAlignment="Left" Margin="0,0,0,12">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="FsHandleRadio" Content="Top-edge handle" Style="{StaticResource SegmentedPillRadio}" Checked="ControlChanged" />
+                                            <RadioButton x:Name="FsPillRadio" Content="Floating pill" Style="{StaticResource SegmentedPillRadio}" Checked="ControlChanged" />
+                                            <RadioButton x:Name="FsNormalRadio" Content="Normal" Style="{StaticResource SegmentedPillRadio}" Checked="ControlChanged" />
+                                            <RadioButton x:Name="FsHideRadio" Content="Hide" Style="{StaticResource SegmentedPillRadio}" Checked="ControlChanged" />
+                                            <RadioButton x:Name="FsStripRadio" Content="Game strip" Style="{StaticResource SegmentedPillRadio}" Checked="ControlChanged" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <CheckBox x:Name="DetectEveryFsCheck"
+                                              Content="Apply to every fullscreen app (borderless games, fullscreen browser videos, presentations)"
+                                              Margin="0,0,0,4"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+
+                                    <CheckBox x:Name="PillOnMaximizedCheck"
+                                              Content="Also apply when windows are maximized (Chrome, Brave, apps)"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="170" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Excluded apps" FontSize="13" FontWeight="SemiBold" />
+                                        <TextBox x:Name="FsExcludedAppsBox" Grid.Column="1" TextChanged="TextBoxChanged" />
+                                    </Grid>
+                                    <TextBlock Text="Comma-separated process names to ignore (e.g., obs64, vlc)."
+                                               Margin="170,0,0,0" Style="{StaticResource SettingDesc}" />
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="SLIM GAME STRIP" Style="{StaticResource SectionLabel}" />
+
+                            <Border Style="{StaticResource CardBorder}" Tag="game strip telemetry cpu ram network clock glass numbers">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Strip background" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock Text="Glass pill backdrop or transparent floating numbers only." Style="{StaticResource SettingDesc}" />
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Style="{StaticResource SegTrackBorder}" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton x:Name="StripGlassRadio" Content="Glass" Style="{StaticResource SegmentedPillRadio}" Checked="ControlChanged" />
+                                                <RadioButton x:Name="StripNumbersRadio" Content="Numbers only" Style="{StaticResource SegmentedPillRadio}" Checked="ControlChanged" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <CheckBox x:Name="StripUsageBarsCheck" Content="Show CPU and RAM usage bars" Margin="0,0,0,4"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+                                    <CheckBox x:Name="StripNetworkCheck" Content="Show live network download speed" Margin="0,0,0,4"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+                                    <CheckBox x:Name="StripClockCheck" Content="Show clock on strip"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- PAGE 3: MUSIC & RULES -->
+                        <StackPanel x:Name="PageMusicRules" Visibility="Collapsed">
+                            <TextBlock Text="LYRICS &amp; APP RULES" Style="{StaticResource SectionLabel}" Margin="2,4,0,8" />
+
+                            <Border Style="{StaticResource CardBorder}" Tag="music lyrics lrclib app rules filter exclude allow spotify chrome">
+                                <StackPanel>
+                                    <CheckBox x:Name="SyncedLyricsCheck"
+                                              Content="Enable synced lyrics button (fetched on demand from LRCLIB)"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="170" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Music app rule" Style="{StaticResource SettingTitle}" />
+                                        <ComboBox x:Name="MusicRuleCombo" Grid.Column="1" SelectionChanged="ComboSelectionChanged" />
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="170" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="App names" FontSize="13" FontWeight="SemiBold" />
+                                        <TextBox x:Name="MusicFilterBox" Grid.Column="1" TextChanged="TextBoxChanged" />
+                                    </Grid>
+
+                                    <TextBlock Text="Comma-separated source names (e.g., chrome, msedge, vlc) to exclude or allow exclusively."
+                                               Margin="170,0,0,0" Style="{StaticResource SettingDesc}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- PAGE 3B: KEYS (GLOBAL SHORTCUTS) -->
+                        <StackPanel x:Name="PageKeys" Visibility="Collapsed">
+                            <TextBlock Text="GLOBAL KEYBOARD SHORTCUTS" Style="{StaticResource SectionLabel}" Margin="2,4,0,8" />
+
+                            <Border Style="{StaticResource CardBorder}" Tag="keys shortcuts hotkeys toggle hide play pause mute mic">
+                                <StackPanel>
+                                    <CheckBox x:Name="EnableHotkeysCheck"
+                                              Content="Enable global shortcuts (works even over borderless games)"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="190" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Open / close island" Style="{StaticResource SettingTitle}" />
+                                        <TextBox x:Name="HotkeyToggleBox" Grid.Column="1" FontFamily="Cascadia Mono, Consolas, Segoe UI" TextChanged="TextBoxChanged" />
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="190" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Hide / show island" Style="{StaticResource SettingTitle}" />
+                                        <TextBox x:Name="HotkeyHideBox" Grid.Column="1" FontFamily="Cascadia Mono, Consolas, Segoe UI" TextChanged="TextBoxChanged" />
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="190" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Play / pause media" Style="{StaticResource SettingTitle}" />
+                                        <TextBox x:Name="HotkeyPlayPauseBox" Grid.Column="1" FontFamily="Cascadia Mono, Consolas, Segoe UI" TextChanged="TextBoxChanged" />
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="190" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Mute / unmute mic" Style="{StaticResource SettingTitle}" />
+                                        <TextBox x:Name="HotkeyMuteMicBox" Grid.Column="1" FontFamily="Cascadia Mono, Consolas, Segoe UI" TextChanged="TextBoxChanged" />
+                                    </Grid>
+
+                                    <TextBlock Text="Use combos like Ctrl+Alt+N, Ctrl+Alt+H, Ctrl+Shift+Space, or Alt+F10."
+                                               Style="{StaticResource SettingDesc}" Margin="0,2,0,8" />
+                                    <TextBlock x:Name="HotkeyStatusText"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource UiAccentBrush}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- PAGE 4: DIMENSIONS & OFFSETS -->
+                        <StackPanel x:Name="PageDimensions" Visibility="Collapsed">
+                            <TextBlock Text="BASE PIXEL DIMENSIONS &amp; OFFSETS" Style="{StaticResource SectionLabel}" Margin="2,4,0,8" />
+
+                            <Border Style="{StaticResource CardBorder}" Tag="dimensions width height collapsed expanded horizontal vertical offset">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="170" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Collapsed width" Style="{StaticResource SettingTitle}" />
+                                        <Slider x:Name="CollapsedWidthSlider" Grid.Column="1" Minimum="120" Maximum="380" TickFrequency="2"
+                                                IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
+                                        <Border Grid.Column="2" Style="{StaticResource ValuePillBorder}">
+                                            <TextBlock x:Name="CollapsedWidthValue" Style="{StaticResource ValuePillText}" />
+                                        </Border>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="170" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Collapsed height" Style="{StaticResource SettingTitle}" />
+                                        <Slider x:Name="CollapsedHeightSlider" Grid.Column="1" Minimum="24" Maximum="56" TickFrequency="1"
+                                                IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
+                                        <Border Grid.Column="2" Style="{StaticResource ValuePillBorder}">
+                                            <TextBlock x:Name="CollapsedHeightValue" Style="{StaticResource ValuePillText}" />
+                                        </Border>
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="170" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Expanded width" Style="{StaticResource SettingTitle}" />
+                                        <Slider x:Name="ExpandedWidthSlider" Grid.Column="1" Minimum="340" Maximum="760" TickFrequency="4"
+                                                IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
+                                        <Border Grid.Column="2" Style="{StaticResource ValuePillBorder}">
+                                            <TextBlock x:Name="ExpandedWidthValue" Style="{StaticResource ValuePillText}" />
+                                        </Border>
+                                    </Grid>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="170" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Expanded height" Style="{StaticResource SettingTitle}" />
+                                        <Slider x:Name="ExpandedHeightSlider" Grid.Column="1" Minimum="140" Maximum="360" TickFrequency="4"
+                                                IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
+                                        <Border Grid.Column="2" Style="{StaticResource ValuePillBorder}">
+                                            <TextBlock x:Name="ExpandedHeightValue" Style="{StaticResource ValuePillText}" />
+                                        </Border>
+                                    </Grid>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="170" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Horizontal offset" Style="{StaticResource SettingTitle}" />
+                                        <Slider x:Name="HorizontalOffsetSlider" Grid.Column="1" Minimum="-600" Maximum="600" TickFrequency="2"
+                                                IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
+                                        <Border Grid.Column="2" Style="{StaticResource ValuePillBorder}">
+                                            <TextBlock x:Name="HorizontalOffsetValue" Style="{StaticResource ValuePillText}" />
+                                        </Border>
+                                    </Grid>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="170" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Vertical offset" Style="{StaticResource SettingTitle}" />
+                                        <Slider x:Name="VerticalOffsetSlider" Grid.Column="1" Minimum="0" Maximum="80" TickFrequency="1"
+                                                IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
+                                        <Border Grid.Column="2" Style="{StaticResource ValuePillBorder}">
+                                            <TextBlock x:Name="VerticalOffsetValue" Style="{StaticResource ValuePillText}" />
+                                        </Border>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
                     </StackPanel>
+                </ScrollViewer>
+
+                <!-- BOTTOM ACTION BAR -->
+                <Border Grid.Row="3"
+                        BorderBrush="{DynamicResource DividerBrush}"
+                        BorderThickness="0,1,0,0"
+                        Padding="22,12">
+                    <DockPanel>
+                        <Button Content="Reset Defaults" Style="{StaticResource GhostButton}" Click="ResetDefaultsClicked" HorizontalAlignment="Left" />
+                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
+                            <TextBlock Text="Changes preview live"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       Opacity="0.72"
+                                       Margin="0,0,14,0"
+                                       VerticalAlignment="Center" />
+                            <Button Content="Cancel" Margin="0,0,8,0" Click="CancelClicked" />
+                            <Button Content="Save &amp; Close" Style="{StaticResource PrimaryButton}" Click="SaveClicked" />
+                        </StackPanel>
+                    </DockPanel>
                 </Border>
-
-                <!-- Motion -->
-                <TextBlock Text="ANIMATION" Style="{StaticResource SectionHeader}" />
-                <Border Style="{StaticResource CardBorder}">
-                    <StackPanel>
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="140" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="52" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Smoothing" />
-                            <Slider x:Name="SmoothingSlider" Grid.Column="1" Minimum="0.08" Maximum="0.55" TickFrequency="0.02"
-                                    IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
-                            <TextBlock x:Name="SmoothingValue" Grid.Column="2" HorizontalAlignment="Right" />
-                        </Grid>
-
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="140" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="52" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Collapse Delay" />
-                            <Slider x:Name="CollapseDelaySlider" Grid.Column="1" Minimum="0" Maximum="600" TickFrequency="20"
-                                    IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" />
-                            <TextBlock x:Name="CollapseDelayValue" Grid.Column="2" HorizontalAlignment="Right" />
-                        </Grid>
-                    </StackPanel>
-                </Border>
-            </StackPanel>
-        </ScrollViewer>
-
-        <!-- Footer -->
-        <DockPanel Grid.Row="2" Margin="0,12,0,0">
-            <Button Content="Reset Defaults" Click="ResetDefaultsClicked" HorizontalAlignment="Left" />
-            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
-                <Button Content="Cancel" Margin="0,0,8,0" Click="CancelClicked" />
-                <Button Content="Save &amp; Close" Style="{StaticResource PrimaryButton}" Click="SaveClicked" />
-            </StackPanel>
-        </DockPanel>
-    </Grid>
+            </Grid>
+        </Grid>
+    </Border>
 </Window>

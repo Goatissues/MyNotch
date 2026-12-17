@@ -1,0 +1,554 @@
+<Window x:Class="MyNotch.UI.OnboardingWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="Welcome to MyNotch"
+        Width="540"
+        Height="580"
+        ResizeMode="NoResize"
+        WindowStyle="None"
+        WindowStartupLocation="CenterScreen"
+        Background="#0E1015"
+        Foreground="#F2F4F8"
+        FontFamily="Segoe UI">
+
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="50"
+                            CornerRadius="16"
+                            GlassFrameThickness="0"
+                            ResizeBorderThickness="0"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <SolidColorBrush x:Key="UiAccentBrush" Color="#3B82F6" />
+        <SolidColorBrush x:Key="UiAccentHoverBrush" Color="#2563EB" />
+        <SolidColorBrush x:Key="HairlineBrush" Color="#18FFFFFF" />
+        <SolidColorBrush x:Key="CardBgBrush" Color="#141720" />
+        <SolidColorBrush x:Key="CardBorderBrush" Color="#1FFFFFFF" />
+        <SolidColorBrush x:Key="MutedTextBrush" Color="#8C95A8" />
+
+        <!-- Crisp top-right close button -->
+        <Style x:Key="TitleCloseButton" TargetType="Button">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8">
+                            <Path Data="M 1,1 L 9,9 M 9,1 L 1,9"
+                                  Width="10" Height="10"
+                                  Stretch="Uniform"
+                                  Stroke="#8C95A8"
+                                  StrokeThickness="1.5"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#1EFFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2CFFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Primary solid off-white pill CTA (OpenPixel style) -->
+        <Style x:Key="PrimaryPillButton" TargetType="Button">
+            <Setter Property="Background" Value="#F1EFEA" />
+            <Setter Property="Foreground" Value="#0C0D12" />
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="24,9" />
+            <Setter Property="MinWidth" Value="96" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="19"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#DCDAD4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Ghost secondary pill button -->
+        <Style x:Key="GhostPillButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#A5AEBF" />
+            <Setter Property="BorderBrush" Value="#24FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Padding" Value="18,8" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="18"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#14FFFFFF" />
+                                <Setter Property="Foreground" Value="#F2F4F8" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Compact action button inside permission rows -->
+        <Style x:Key="RowActionButton" TargetType="Button">
+            <Setter Property="Background" Value="#1E2330" />
+            <Setter Property="Foreground" Value="#E8ECF4" />
+            <Setter Property="BorderBrush" Value="#26FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="13,6" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2A3142" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Segmented shape toggle radio -->
+        <Style x:Key="SegmentRadio" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#9BA3B5" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd"
+                                Background="Transparent"
+                                CornerRadius="8"
+                                Padding="16,7">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource UiAccentBrush}" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsChecked" Value="False" />
+                                    <Condition Property="IsMouseOver" Value="True" />
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="Bd" Property="Background" Value="#14FFFFFF" />
+                                <Setter Property="Foreground" Value="#E8ECF4" />
+                            </MultiTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Fixed-contrast iOS-style switch (zero Ellipse) -->
+        <Style x:Key="PillToggle" TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="Track"
+                                Width="40" Height="22"
+                                CornerRadius="11"
+                                Background="#282E3D"
+                                BorderBrush="#24FFFFFF"
+                                BorderThickness="1">
+                            <Border x:Name="Thumb"
+                                    Width="16" Height="16"
+                                    CornerRadius="8"
+                                    Background="#E8ECF4"
+                                    HorizontalAlignment="Left"
+                                    Margin="2,0,0,0" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="{StaticResource UiAccentBrush}" />
+                                <Setter TargetName="Track" Property="BorderBrush" Value="{StaticResource UiAccentBrush}" />
+                                <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
+                                <Setter TargetName="Thumb" Property="Margin" Value="0,0,2,0" />
+                                <Setter TargetName="Thumb" Property="Background" Value="#FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border Background="#0E1015" BorderBrush="#22FFFFFF" BorderThickness="1" CornerRadius="16">
+        <Grid Margin="28,16,28,24">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Top Title Bar -->
+            <Grid Grid.Row="0" Margin="0,0,0,22">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="22" Height="22" CornerRadius="6" Background="#161924" BorderBrush="#2EFFFFFF" BorderThickness="1" Margin="0,0,9,0">
+                        <Canvas Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Rectangle Canvas.Left="1" Canvas.Top="1.5" Width="2" Height="9" Fill="#F4F4F6" />
+                            <Rectangle Canvas.Left="3" Canvas.Top="3.5" Width="2" Height="2" Fill="#F4F4F6" />
+                            <Rectangle Canvas.Left="5" Canvas.Top="5.5" Width="2" Height="2" Fill="#F4F4F6" />
+                            <Rectangle Canvas.Left="7" Canvas.Top="3.5" Width="2" Height="2" Fill="#F4F4F6" />
+                            <Rectangle Canvas.Left="9" Canvas.Top="1.5" Width="2" Height="6.5" Fill="#F4F4F6" />
+                            <Rectangle Canvas.Left="9" Canvas.Top="8.8" Width="2" Height="2" Fill="#3B82F6" />
+                        </Canvas>
+                    </Border>
+                    <TextBlock Text="MyNotch" FontSize="13.5" FontWeight="SemiBold" Foreground="#F2F4F8" VerticalAlignment="Center" />
+                    <TextBlock x:Name="VersionLabel" Text="0.9.0-beta" FontFamily="Consolas" FontSize="11.5" Foreground="#6E778A" Margin="10,1,0,0" VerticalAlignment="Center" />
+                </StackPanel>
+
+                <Button Style="{StaticResource TitleCloseButton}"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center"
+                        Click="CloseClicked"
+                        ToolTip="Close" />
+            </Grid>
+
+            <!-- Step Content Area -->
+            <Grid Grid.Row="1">
+
+                <!-- STEP 1: Welcome &amp; Shape (OpenPixel-inspired) -->
+                <StackPanel x:Name="Step1Panel" Visibility="Visible">
+                    <!-- Hero Brand Emblem -->
+                    <Border Width="62" Height="62" CornerRadius="16"
+                            HorizontalAlignment="Left"
+                            BorderBrush="#2EFFFFFF" BorderThickness="1"
+                            Margin="0,4,0,22">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#1B2030" Offset="0" />
+                                <GradientStop Color="#0D0F16" Offset="1" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                        <Canvas Width="30" Height="30" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Rectangle Canvas.Left="2.5" Canvas.Top="3.5" Width="5" Height="22.5" RadiusX="1" RadiusY="1" Fill="#F5F7FA" />
+                            <Rectangle Canvas.Left="7.5" Canvas.Top="8.5" Width="5" Height="5" RadiusX="1" RadiusY="1" Fill="#F5F7FA" />
+                            <Rectangle Canvas.Left="12.5" Canvas.Top="13.5" Width="5" Height="5" RadiusX="1" RadiusY="1" Fill="#F5F7FA" />
+                            <Rectangle Canvas.Left="17.5" Canvas.Top="8.5" Width="5" Height="5" RadiusX="1" RadiusY="1" Fill="#F5F7FA" />
+                            <Rectangle Canvas.Left="22.5" Canvas.Top="3.5" Width="5" Height="16" RadiusX="1" RadiusY="1" Fill="#F5F7FA" />
+                            <Rectangle Canvas.Left="22.5" Canvas.Top="21" Width="5" Height="5" RadiusX="1" RadiusY="1" Fill="#3B82F6" />
+                        </Canvas>
+                    </Border>
+
+                    <TextBlock Text="Welcome to MyNotch"
+                               FontSize="25"
+                               FontWeight="Bold"
+                               Foreground="#F6F7FA"
+                               Margin="0,0,0,10" />
+
+                    <TextBlock Text="It lives at the top centre of your screen. Rest your pointer on it and it opens; move away and it closes."
+                               FontSize="13.5"
+                               LineHeight="20"
+                               Foreground="#98A1B3"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,24" />
+
+                    <Border Height="1" Background="{StaticResource HairlineBrush}" Margin="0,0,0,20" />
+
+                    <!-- Shape Selector Row -->
+                    <Grid Margin="0,0,0,20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Text="Shape" FontSize="14" FontWeight="SemiBold" Foreground="#F2F4F8" />
+                            <TextBlock Text="Notch hugs the top edge; Island floats just below."
+                                       FontSize="12" Foreground="#8C95A8" Margin="0,3,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Border Grid.Column="1" Background="#161A24" BorderBrush="#22FFFFFF" BorderThickness="1" CornerRadius="10" Padding="3" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="NotchRadio" Content="Notch" GroupName="SetupShape" Style="{StaticResource SegmentRadio}" />
+                                <RadioButton x:Name="IslandRadio" Content="Island" GroupName="SetupShape" Style="{StaticResource SegmentRadio}" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <Border Height="1" Background="{StaticResource HairlineBrush}" Margin="0,0,0,22" />
+
+                    <TextBlock Text="Try it now: move your pointer to the top of the screen and rest it on the island."
+                               FontSize="13.5"
+                               FontWeight="SemiBold"
+                               Foreground="#F2F4F8"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,12" />
+
+                    <TextBlock Text="Settings are one click away: search MyNotch in Windows Search or click the MyNotch icon in the tray next to the clock."
+                               FontSize="12.5"
+                               LineHeight="19"
+                               Foreground="#848DA0"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+
+                <!-- STEP 2: Windows Permissions &amp; Startup -->
+                <StackPanel x:Name="Step2Panel" Visibility="Collapsed">
+                    <TextBlock Text="Connect Windows"
+                               FontSize="23"
+                               FontWeight="Bold"
+                               Foreground="#F6F7FA"
+                               Margin="0,4,0,6" />
+
+                    <TextBlock Text="Everything runs locally on your PC. Grant only the permissions you want."
+                               FontSize="13"
+                               Foreground="#98A1B3"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,18" />
+
+                    <Border Background="{StaticResource CardBgBrush}"
+                            BorderBrush="{StaticResource CardBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="14"
+                            Padding="16,14"
+                            Margin="0,0,0,14">
+                        <StackPanel>
+                            <!-- Notification Mirror -->
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Text="Notification Mirror" FontSize="13.5" FontWeight="SemiBold" Foreground="#F2F4F8" />
+                                    <TextBlock x:Name="NotifPermStatus"
+                                               Text="Allow Notification Access in Windows to mirror alerts."
+                                               FontSize="11.5" Foreground="#8C95A8" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <Button x:Name="GrantNotifBtn" Grid.Column="1" Content="Grant access"
+                                        Style="{StaticResource RowActionButton}"
+                                        Click="GrantNotifClicked" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Border Height="1" Background="{StaticResource HairlineBrush}" Margin="0,0,0,12" />
+
+                            <!-- Local Weather -->
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Text="Local Weather Location" FontSize="13.5" FontWeight="SemiBold" Foreground="#F2F4F8" />
+                                    <TextBlock x:Name="LocPermStatus"
+                                               Text="Optional: enables live local weather in Widgets."
+                                               FontSize="11.5" Foreground="#8C95A8" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <Button x:Name="GrantLocBtn" Grid.Column="1" Content="Enable"
+                                        Style="{StaticResource RowActionButton}"
+                                        Click="GrantLocClicked" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Border Height="1" Background="{StaticResource HairlineBrush}" Margin="0,0,0,12" />
+
+                            <!-- Wi-Fi / Firewall -->
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Text="Phone Deck &amp; File Transfer" FontSize="13.5" FontWeight="SemiBold" Foreground="#F2F4F8" />
+                                    <TextBlock x:Name="NetPermStatus"
+                                               Text="Allow Windows Firewall &amp; Private Wi-Fi for phone pairing."
+                                               FontSize="11.5" Foreground="#8C95A8" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="Network settings"
+                                        Style="{StaticResource RowActionButton}"
+                                        Click="OpenNetworkClicked" VerticalAlignment="Center" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Startup &amp; Windows Search Registration -->
+                    <Border Background="{StaticResource CardBgBrush}"
+                            BorderBrush="{StaticResource CardBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="14"
+                            Padding="16,12">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Launch with Windows" FontSize="13.5" FontWeight="SemiBold" Foreground="#F2F4F8" />
+                                    <TextBlock Text="Start MyNotch automatically when you sign in." FontSize="11.5" Foreground="#8C95A8" Margin="0,1,0,0" />
+                                </StackPanel>
+                                <CheckBox x:Name="StartupCheck" Grid.Column="1" Style="{StaticResource PillToggle}" />
+                            </Grid>
+
+                            <Border Height="1" Background="{StaticResource HairlineBrush}" Margin="0,0,0,10" />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Add to Windows Search &amp; Start Menu" FontSize="13.5" FontWeight="SemiBold" Foreground="#F2F4F8" />
+                                    <TextBlock Text="Find and open MyNotch directly from Windows Search." FontSize="11.5" Foreground="#8C95A8" Margin="0,1,0,0" />
+                                </StackPanel>
+                                <CheckBox x:Name="StartMenuCheck" Grid.Column="1" IsChecked="True" Style="{StaticResource PillToggle}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- STEP 3: Ready to Go -->
+                <StackPanel x:Name="Step3Panel" Visibility="Collapsed">
+                    <TextBlock Text="You're all set"
+                               FontSize="23"
+                               FontWeight="Bold"
+                               Foreground="#F6F7FA"
+                               Margin="0,4,0,6" />
+
+                    <TextBlock Text="Everything is configured locally. Here's how to get the most out of MyNotch."
+                               FontSize="13"
+                               Foreground="#98A1B3"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,18" />
+
+                    <Border Background="{StaticResource CardBgBrush}"
+                            BorderBrush="{StaticResource CardBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="14"
+                            Padding="18,16">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="22" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Path Data="M 1,5 L 4.5,8.5 L 11,2" Stroke="#3B82F6" StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="12" Height="10" VerticalAlignment="Top" Margin="0,4,0,0" />
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="Dynamic Island &amp; Floating Glass Taskbar" FontSize="13.5" FontWeight="SemiBold" Foreground="#F2F4F8" />
+                                    <TextBlock Text="Hover the top edge to expand media, live lyrics, controls, focus timer, and quick shelf." FontSize="12" Foreground="#8C95A8" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="22" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Path Data="M 1,5 L 4.5,8.5 L 11,2" Stroke="#3B82F6" StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="12" Height="10" VerticalAlignment="Top" Margin="0,4,0,0" />
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="PC Deck &amp; Wireless File Shelf" FontSize="13.5" FontWeight="SemiBold" Foreground="#F2F4F8" />
+                                    <TextBlock Text="Drop files on the notch or pair your phone over Wi-Fi to control your PC remotely." FontSize="12" Foreground="#8C95A8" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="22" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Path Data="M 1,5 L 4.5,8.5 L 11,2" Stroke="#3B82F6" StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="12" Height="10" VerticalAlignment="Top" Margin="0,4,0,0" />
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="Windows Search &amp; Native Uninstall" FontSize="13.5" FontWeight="SemiBold" Foreground="#F2F4F8" />
+                                    <TextBlock Text="Search MyNotch anytime in Windows Search to open Settings, or uninstall cleanly via Windows Apps." FontSize="12" Foreground="#8C95A8" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="22" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Path Data="M 1,5 L 4.5,8.5 L 11,2" Stroke="#3B82F6" StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="12" Height="10" VerticalAlignment="Top" Margin="0,4,0,0" />
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="Instant Keyboard Toggle" FontSize="13.5" FontWeight="SemiBold" Foreground="#F2F4F8" />
+                                    <TextBlock Text="Press Ctrl+Alt+N to toggle the island anytime without touching your mouse." FontSize="12" Foreground="#8C95A8" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+
+            <!-- Footer: 3-Step Pill Indicator + Navigation -->
+            <Grid Grid.Row="2" Margin="0,18,0,0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <Border x:Name="StepInd1" Width="20" Height="4" CornerRadius="2" Background="#F1EFEA" Margin="0,0,6,0" />
+                    <Border x:Name="StepInd2" Width="6" Height="4" CornerRadius="2" Background="#36FFFFFF" Margin="0,0,6,0" />
+                    <Border x:Name="StepInd3" Width="6" Height="4" CornerRadius="2" Background="#36FFFFFF" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button x:Name="BackBtn"
+                            Content="Back"
+                            Style="{StaticResource GhostPillButton}"
+                            Margin="0,0,10,0"
+                            Visibility="Collapsed"
+                            Click="BackClicked" />
+                    <Button x:Name="NextBtn"
+                            Content="Next"
+                            Style="{StaticResource PrimaryPillButton}"
+                            Click="NextClicked" />
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>
