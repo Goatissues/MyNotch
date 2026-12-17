@@ -25,6 +25,8 @@ namespace MyNotch.Services;
 public sealed class PcDeckService : IDisposable
 {
     private const int DefaultPort = 47821;
+    private const long ShelfMaxUploadBytes = 512L * 1024L * 1024L;
+    private const int ShelfMaxTextBytes = 1024 * 1024;
     private static readonly string DefaultStorePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "MyNotch",
@@ -147,6 +149,8 @@ public sealed class PcDeckService : IDisposable
     private string _lastArtKey = string.Empty;
     private byte[]? _pwaIconPng;
     private byte[]? _pwaIcon512Png;
+    private byte[]? _appleTouchIconPng;
+    private volatile string _cachedClipboard = string.Empty;
     private static readonly System.Reflection.PropertyInfo? ShelfItemsProp =
         typeof(FileShelfState).GetProperties()
             .FirstOrDefault(p => typeof(IEnumerable<ShelfFileItem>).IsAssignableFrom(p.PropertyType));
@@ -321,12 +325,13 @@ public sealed class PcDeckService : IDisposable
 
     public void ToggleQr()
     {
-        if (_listener is null)
+        bool wasRunning = _listener is not null;
+        if (!wasRunning)
         {
             Start();
             if (_listener is null) return;
         }
-        _showQr = !_showQr;
+        _showQr = wasRunning ? !_showQr : true;
         if (_showQr)
         {
             _showTutorial = false;
@@ -334,6 +339,13 @@ public sealed class PcDeckService : IDisposable
             if (!string.IsNullOrWhiteSpace(freshIp)) _localIp = freshIp;
             RefreshPairingCode();
         }
+        PublishState();
+    }
+
+    public void HideQr()
+    {
+        if (!_showQr) return;
+        _showQr = false;
         PublishState();
     }
 
@@ -629,6 +641,11 @@ public sealed class PcDeckService : IDisposable
             try
             {
                 TcpClient tcp = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
+                if (!IsLanOrLoopbackClient(tcp))
+                {
+                    tcp.Dispose();
+                    continue;
+                }
                 tcp.NoDelay = true;
                 tcp.ReceiveTimeout = 5000;
                 tcp.SendTimeout = 5000;
@@ -641,6 +658,26 @@ public sealed class PcDeckService : IDisposable
                 AppLog.Write("PcDeck accept", ex);
                 await Task.Delay(200, ct).ConfigureAwait(false);
             }
+        }
+    }
+
+    private static bool IsLanOrLoopbackClient(TcpClient tcp)
+    {
+        try
+        {
+            if (tcp.Client.RemoteEndPoint is not IPEndPoint ep) return false;
+            IPAddress addr = ep.Address.IsIPv4MappedToIPv6 ? ep.Address.MapToIPv4() : ep.Address;
+            if (addr.AddressFamily != AddressFamily.InterNetwork) return IPAddress.IsLoopback(addr);
+            byte[] b = addr.GetAddressBytes();
+            return b[0] == 127 ||
+                   b[0] == 10 ||
+                   (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
+                   (b[0] == 192 && b[1] == 168) ||
+                   (b[0] == 169 && b[1] == 254);
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -705,10 +742,10 @@ public sealed class PcDeckService : IDisposable
                 return;
             }
 
-            if (path == "/sw.js")
+            if (path == "/apple-touch-icon.png")
             {
-                const string swJs = "self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',()=>{});";
-                await WriteHttpAsync(stream, "200 OK", "application/javascript; charset=utf-8", Encoding.UTF8.GetBytes(swJs), ct, "Service-Worker-Allowed: /\r\n").ConfigureAwait(false);
+                _appleTouchIconPng ??= BuildPwaIconPng(180);
+                await WriteHttpAsync(stream, "200 OK", "image/png", _appleTouchIconPng, ct).ConfigureAwait(false);
                 tcp.Dispose();
                 return;
             }
@@ -721,20 +758,18 @@ public sealed class PcDeckService : IDisposable
                 string manifest = $$"""
                 {
                   "id": "/",
-                  "name": "MyNotch PC Deck",
+                  "name": "MyNotch Deck",
                   "short_name": "MyNotch",
                   "description": "Control media, trackpad, apps, and transfer files directly with your PC.",
                   "start_url": "{{startUrl}}",
                   "scope": "/",
                   "display": "standalone",
                   "orientation": "any",
-                  "background_color": "#000000",
-                  "theme_color": "#000000",
+                  "background_color": "#0D0F14",
+                  "theme_color": "#0D0F14",
                   "icons": [
-                    { "src": "/pwa-icon.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-                    { "src": "/pwa-icon.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
-                    { "src": "/pwa-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-                    { "src": "/pwa-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+                    { "src": "/pwa-icon.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+                    { "src": "/pwa-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
                   ]
                 }
                 """;
@@ -947,6 +982,13 @@ public sealed class PcDeckService : IDisposable
                 return;
             }
 
+            if (path.StartsWith("/shelf/", StringComparison.Ordinal) && authDevice is null)
+            {
+                await WriteHttpAsync(stream, "401 Unauthorized", "application/json", "{\"ok\":false,\"error\":\"unauthorized\"}"u8.ToArray(), ct).ConfigureAwait(false);
+                tcp.Dispose();
+                return;
+            }
+
             if (authDevice is null)
             {
                 if (path == "/")
@@ -989,13 +1031,22 @@ public sealed class PcDeckService : IDisposable
                 else
                     await WriteHttpAsync(stream, "404 Not Found", "text/plain", Array.Empty<byte>(), ct).ConfigureAwait(false);
             }
-            else if (path == "/shelf/download" && (method == "GET" || method == "HEAD"))
+            else if (path == "/shelf/list" && method == "GET")
             {
-                await HandleShelfDownloadAsync(tcp, stream, method, query, ct).ConfigureAwait(false);
+                await HandleShelfListAsync(stream, ct).ConfigureAwait(false);
+            }
+            else if ((path == "/shelf/download" || path.StartsWith("/shelf/download/", StringComparison.Ordinal)) &&
+                     (method == "GET" || method == "HEAD"))
+            {
+                await HandleShelfDownloadAsync(tcp, stream, method, path, query, ct).ConfigureAwait(false);
             }
             else if (path == "/shelf/upload" && method == "POST")
             {
                 await HandleShelfUploadAsync(tcp, stream, query, headers, bodyLeftover, ct).ConfigureAwait(false);
+            }
+            else if (path == "/shelf/text" && method == "POST")
+            {
+                await HandleShelfTextAsync(stream, headers, bodyLeftover, ct).ConfigureAwait(false);
             }
             else
             {
@@ -1775,10 +1826,91 @@ public sealed class PcDeckService : IDisposable
         }
     }
 
-    private async Task HandleShelfDownloadAsync(TcpClient tcp, NetworkStream stream, string method, Dictionary<string, string> query, CancellationToken ct)
+    private async Task HandleShelfListAsync(NetworkStream stream, CancellationToken ct)
     {
+        Task refresh = _dispatcher.InvokeAsync(ReadPcClipboardIntoCache).Task;
+        await Task.WhenAny(refresh, Task.Delay(1500, ct)).ConfigureAwait(false);
+
+        DeckSnapshot snap = _snap;
+        byte[] json = SerializeJsonBytes(w =>
+        {
+            w.WriteStartObject();
+            w.WriteString("pcName", Environment.MachineName);
+            w.WriteString("clipboard", _cachedClipboard);
+            w.WriteStartArray("files");
+            foreach (ShelfFileItem f in snap.ShelfFiles)
+            {
+                w.WriteStartObject();
+                w.WriteString("id", f.Id.ToString());
+                w.WriteString("name", f.FileName);
+                w.WriteString("ext", string.IsNullOrWhiteSpace(f.ExtensionBadge) ? "FILE" : f.ExtensionBadge);
+                w.WriteNumber("sizeBytes", f.SizeBytes);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            w.WriteEndObject();
+        });
+        await WriteHttpAsync(stream, "200 OK", "application/json; charset=utf-8", json, ct).ConfigureAwait(false);
+    }
+
+    private void ReadPcClipboardIntoCache()
+    {
+        if (_disposed) return;
+        try
+        {
+            string txt = System.Windows.Clipboard.ContainsText() ? (System.Windows.Clipboard.GetText() ?? string.Empty) : string.Empty;
+            _cachedClipboard = txt.Length > 2000 ? txt[..2000] : txt;
+        }
+        catch
+        {
+        }
+    }
+
+    private async Task HandleShelfTextAsync(NetworkStream stream, Dictionary<string, string> headers, byte[] bodyLeftover, CancellationToken ct)
+    {
+        if (!headers.TryGetValue("Content-Length", out string? clStr) ||
+            !long.TryParse(clStr, out long contentLength) ||
+            contentLength <= 0 ||
+            contentLength > ShelfMaxTextBytes)
+        {
+            await WriteHttpAsync(stream, "400 Bad Request", "application/json", "{\"ok\":false,\"error\":\"Invalid text size\"}"u8.ToArray(), ct).ConfigureAwait(false);
+            return;
+        }
+
+        var body = new byte[(int)contentLength];
+        int filled = Math.Min(bodyLeftover.Length, body.Length);
+        Array.Copy(bodyLeftover, body, filled);
+        while (filled < body.Length)
+        {
+            int n = await stream.ReadAsync(body.AsMemory(filled, body.Length - filled), ct).ConfigureAwait(false);
+            if (n <= 0) break;
+            filled += n;
+        }
+
+        string text = Encoding.UTF8.GetString(body, 0, filled).Trim();
+        if (text.Length == 0)
+        {
+            await WriteHttpAsync(stream, "400 Bad Request", "application/json", "{\"ok\":false,\"error\":\"Empty text\"}"u8.ToArray(), ct).ConfigureAwait(false);
+            return;
+        }
+
+        _ = _dispatcher.BeginInvoke(() =>
+        {
+            if (_disposed) return;
+            try { System.Windows.Clipboard.SetText(text); } catch { }
+            _cachedClipboard = text.Length > 2000 ? text[..2000] : text;
+        });
+
+        await WriteHttpAsync(stream, "200 OK", "application/json", "{\"ok\":true}"u8.ToArray(), ct).ConfigureAwait(false);
+    }
+
+    private async Task HandleShelfDownloadAsync(TcpClient tcp, NetworkStream stream, string method, string path, Dictionary<string, string> query, CancellationToken ct)
+    {
+        string? rawId = path.StartsWith("/shelf/download/", StringComparison.Ordinal)
+            ? path["/shelf/download/".Length..].Trim('/')
+            : (query.TryGetValue("id", out string? idQuery) ? idQuery : null);
         ShelfFileItem? file = null;
-        if (query.TryGetValue("id", out string? idStr) && Guid.TryParse(idStr, out Guid id))
+        if (Guid.TryParse(rawId, out Guid id))
         {
             file = _snap.ShelfFiles.FirstOrDefault(f => f.Id == id && !f.IsDirectory && File.Exists(f.FullPath));
         }
@@ -1833,11 +1965,10 @@ public sealed class PcDeckService : IDisposable
         byte[] bodyLeftover,
         CancellationToken ct)
     {
-        const long maxBytes = 512L * 1024L * 1024L;
         if (!headers.TryGetValue("Content-Length", out string? clStr) ||
             !long.TryParse(clStr, out long contentLength) ||
             contentLength <= 0 ||
-            contentLength > maxBytes)
+            contentLength > ShelfMaxUploadBytes)
         {
             await WriteHttpAsync(stream, "400 Bad Request", "application/json", "{\"ok\":false,\"error\":\"Invalid file size\"}"u8.ToArray(), ct).ConfigureAwait(false);
             return;
@@ -1897,18 +2028,41 @@ public sealed class PcDeckService : IDisposable
         await WriteHttpAsync(stream, "200 OK", "application/json", Encoding.UTF8.GetBytes(respJson), ct).ConfigureAwait(false);
     }
 
+    private static readonly HashSet<string> ReservedShelfNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
+
     private static string SanitizeShelfFileName(string name)
     {
-        string leaf = Path.GetFileName(name.Trim());
-        if (string.IsNullOrWhiteSpace(leaf)) leaf = $"phone_file_{DateTime.Now:HHmmss}.bin";
+        string fallback = $"phone_file_{DateTime.Now:HHmmss}.bin";
+        string leaf = Path.GetFileName(name.Replace('\\', '/').Trim());
         char[] invalid = Path.GetInvalidFileNameChars();
         var sb = new StringBuilder(leaf.Length);
         foreach (char ch in leaf)
         {
-            sb.Append(Array.IndexOf(invalid, ch) >= 0 ? '_' : ch);
+            bool bad = ch < 32 || Array.IndexOf(invalid, ch) >= 0;
+            sb.Append(bad ? '_' : ch);
         }
-        string cleaned = sb.ToString().Trim();
-        return string.IsNullOrWhiteSpace(cleaned) ? $"phone_file_{DateTime.Now:HHmmss}.bin" : cleaned;
+
+        string cleaned = sb.ToString().Trim().TrimEnd('.', ' ');
+        if (cleaned.Length == 0) return fallback;
+
+        if (cleaned.Length > 160)
+        {
+            string ext = Path.GetExtension(cleaned);
+            if (ext.Length > 16) ext = string.Empty;
+            cleaned = cleaned[..(160 - ext.Length)] + ext;
+        }
+
+        if (ReservedShelfNames.Contains(Path.GetFileNameWithoutExtension(cleaned)))
+        {
+            cleaned = "_" + cleaned;
+        }
+
+        return cleaned;
     }
 
     private static string GetUniqueDestPath(string dir, string fileName)
@@ -2056,16 +2210,14 @@ public sealed class PcDeckService : IDisposable
         using var surf = SKSurface.Create(new SKImageInfo(size, size, SKColorType.Bgra8888, SKAlphaType.Premul));
         SKCanvas c = surf!.Canvas;
         float s = size / 192f;
-        c.Clear(new SKColor(10, 10, 12));
+        c.Clear(new SKColor(13, 15, 20));
         using var bgGrad = SKShader.CreateLinearGradient(
             new SKPoint(0, 0),
             new SKPoint(size, size),
-            new[] { new SKColor(26, 28, 34), new SKColor(11, 12, 15) },
+            new[] { new SKColor(28, 31, 40), new SKColor(13, 15, 20) },
             SKShaderTileMode.Clamp);
         using var bp = new SKPaint { IsAntialias = true, Shader = bgGrad };
-        c.DrawRoundRect(new SKRect(10 * s, 10 * s, 182 * s, 182 * s), 44 * s, 44 * s, bp);
-        using var bdr = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2f * s, Color = new SKColor(255, 255, 255, 38) };
-        c.DrawRoundRect(new SKRect(10 * s, 10 * s, 182 * s, 182 * s), 44 * s, 44 * s, bdr);
+        c.DrawRect(new SKRect(0, 0, size, size), bp);
 
         // Minimalist Pixel-M glyph
         using var mPath = new SKPath();
@@ -2405,9 +2557,9 @@ public sealed class PcDeckService : IDisposable
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="MyNotch" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" content="#0D0F14" />
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-icon.png" />
-    <link rel="apple-touch-icon" sizes="192x192" href="/pwa-icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json?t={{Uri.EscapeDataString(token)}}" />
     <title>MyNotch Deck</title>
     <style>
@@ -2605,6 +2757,12 @@ public sealed class PcDeckService : IDisposable
       .fsize{font-family:var(--mono);font-size:10.5px;color:var(--mut);margin-top:2px}
       .fdl{border:none;border-radius:999px;background:var(--playBg);color:var(--playFg);padding:8px 13px;font-size:12px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:5px;flex-shrink:0}
       .fdl svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+      .shelf-txt{width:100%;min-height:72px;resize:none;background:var(--card2);border:1px solid var(--border);border-radius:16px;padding:12px 14px;color:var(--txt);font-family:inherit;font-size:14px;line-height:1.4;outline:none;user-select:text}
+      .shelf-txt:focus{border-color:var(--border2)}
+      .shelf-btn{width:100%;border:none;border-radius:999px;background:var(--playBg);color:var(--playFg);padding:12px 16px;font-size:13.5px;font-weight:700;cursor:pointer;white-space:nowrap}
+      .shelf-btn:disabled{opacity:.5}
+      .shelf-btn.sm{width:auto;padding:8px 14px;font-size:12px}
+      .clip-txt{font-family:var(--mono);font-size:12px;line-height:1.45;color:var(--txt);white-space:pre-wrap;word-break:break-word;max-height:110px;overflow:auto;user-select:text}
       .fempty{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:22px 16px;text-align:center;color:var(--mut);font-size:12.5px;line-height:1.5}
       .install-card{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:14px;display:flex;align-items:center;justify-content:space-between;gap:12px}
       .install-card.hidden{display:none}
@@ -2783,6 +2941,22 @@ public sealed class PcDeckService : IDisposable
                 <div class="up-stat"><span id="upName">Uploading…</span><span id="upPct">0%</span></div>
               </div>
             </div>
+            <div class="shelf-card">
+              <div class="shelf-title">Text to PC clipboard</div>
+              <textarea class="shelf-txt" id="shelfTxt" placeholder="Paste a link or note to copy onto your PC clipboard…"></textarea>
+              <button class="shelf-btn" id="shelfTxtBtn" onclick="sendShelfText()">Send text to PC</button>
+            </div>
+            <div class="shelf-card" id="clipCard" style="display:none">
+              <div class="shelf-top">
+                <div>
+                  <div class="shelf-title">PC clipboard</div>
+                  <div class="shelf-sub">Copy it onto this phone</div>
+                </div>
+                <button class="shelf-btn sm" id="clipCopyBtn" onclick="copyShelfClip()">Copy to phone</button>
+              </div>
+              <div class="clip-txt" id="clipTxt"></div>
+            </div>
+
             <div class="sub-lbl">On your PC Shelf</div>
             <div class="flist" id="shelfList">
               <div class="fempty">Drop any file onto the Notch Shelf on your PC and it will appear here instantly for 1-tap download.</div>
@@ -3068,7 +3242,7 @@ public sealed class PcDeckService : IDisposable
         meta.appendChild(sz);
         const dl = document.createElement('a');
         dl.className = 'fdl';
-        dl.href = TOKEN ? `/shelf/download?id=${encodeURIComponent(f.id)}&t=${encodeURIComponent(TOKEN)}` : `/shelf/download?id=${encodeURIComponent(f.id)}`;
+        dl.href = shelfUrl('/shelf/download/' + encodeURIComponent(f.id));
         dl.setAttribute('download', f.name || 'file');
         dl.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg><span>Save</span>';
         row.appendChild(ext);
@@ -3124,6 +3298,54 @@ public sealed class PcDeckService : IDisposable
 
     document.getElementById('shelfFileIn').addEventListener('change', e => uploadShelfFiles(e.target.files));
 
+    function shelfUrl(p){ return TOKEN ? p + (p.indexOf('?') >= 0 ? '&' : '?') + 't=' + encodeURIComponent(TOKEN) : p; }
+    function copyText(txt){
+      if(navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(txt);
+      const ta = document.createElement('textarea');
+      ta.value = txt; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch {}
+      ta.remove();
+      return ok ? Promise.resolve() : Promise.reject(new Error('copy'));
+    }
+    async function refreshShelfClipboard(){
+      try{
+        const r = await fetch(shelfUrl('/shelf/list'), { cache: 'no-store' });
+        if(!r.ok) return;
+        const d = await r.json();
+        const clip = d.clipboard || '';
+        document.getElementById('clipTxt').textContent = clip;
+        document.getElementById('clipCard').style.display = clip.trim() ? 'block' : 'none';
+      }catch{}
+    }
+    async function copyShelfClip(){
+      const btn = document.getElementById('clipCopyBtn');
+      try{ await copyText(document.getElementById('clipTxt').textContent); btn.textContent = 'Copied ✓'; }
+      catch{ btn.textContent = 'Copy failed'; }
+      setTimeout(() => { btn.textContent = 'Copy to phone'; }, 1600);
+    }
+    async function sendShelfText(){
+      const tx = document.getElementById('shelfTxt'), btn = document.getElementById('shelfTxtBtn');
+      const v = tx.value.trim();
+      if(!v) return;
+      btn.disabled = true;
+      let ok = false;
+      try{
+        const r = await fetch(shelfUrl('/shelf/text'), { method: 'POST', headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body: v });
+        ok = r.ok;
+      }catch{}
+      btn.disabled = false;
+      if(ok){
+        tx.value = '';
+        btn.textContent = 'Copied to PC ✓';
+        refreshShelfClipboard();
+      } else {
+        btn.textContent = 'Send failed — check Wi-Fi';
+      }
+      setTimeout(() => { btn.textContent = 'Send text to PC'; }, 1800);
+    }
+
     function isStandalonePwa(){
       return window.matchMedia('(display-mode: standalone)').matches ||
              window.matchMedia('(display-mode: fullscreen)').matches ||
@@ -3166,7 +3388,6 @@ public sealed class PcDeckService : IDisposable
       document.getElementById('installSheet').classList.add('open');
     }
     function closeInstallSheet(){ document.getElementById('installSheet').classList.remove('open'); }
-    if('serviceWorker' in navigator){ navigator.serviceWorker.register('/sw.js').catch(()=>{}); }
     updateInstallUi();
 
     function renderApps(apps){
@@ -3276,6 +3497,7 @@ public sealed class PcDeckService : IDisposable
       b.classList.add('active');
       document.getElementById('v-'+b.dataset.v).classList.add('active');
       if(b.dataset.v==='pad') resizePadDots();
+      if(b.dataset.v==='files') refreshShelfClipboard();
     });
 
     const seekEl = document.getElementById('seekSlider');

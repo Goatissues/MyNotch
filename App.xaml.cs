@@ -211,7 +211,7 @@ public partial class App : Application
         _shelfService = new FileShelfService(Dispatcher);
         _phoneQrPopover = new PhoneQrPopoverWindow(_config);
         _phoneQrPopover.AttachOwner(_notchWindow.Handle);
-        _phoneQrPopover.CloseRequested += () => _shelfService?.StopPhoneTransfer();
+        _phoneQrPopover.CloseRequested += () => _pcDeckService?.HideQr();
         _phoneQrPopover.OpenFirewallSettingsRequested += NetworkFirewallHelper.OpenFirewallOrNetworkSettings;
         _notchWindow.TopmostAsserted += () => _phoneQrPopover?.EnsureAboveNotch();
         _shelfService.StateChanged += state =>
@@ -224,7 +224,7 @@ public partial class App : Application
         _notchWindow.FilesDroppedOnNotch += paths => _shelfService?.AddPaths(paths);
         _notchWindow.ShelfAddFilesRequested += () => _shelfService?.PromptAddFiles();
         _notchWindow.ShelfClearAllRequested += () => _shelfService?.ClearAll();
-        _notchWindow.ShelfSendToPhoneRequested += () => _shelfService?.TogglePhoneTransfer();
+        _notchWindow.ShelfSendToPhoneRequested += () => _pcDeckService?.ToggleQr();
         _notchWindow.ShelfOpenFileRequested += id => _shelfService?.OpenFile(id);
         _notchWindow.ShelfRemoveFileRequested += id => _shelfService?.RemoveFile(id);
 
@@ -378,6 +378,7 @@ public partial class App : Application
         _pcDeckService.StateChanged += state =>
         {
             _notchWindow?.UpdatePcDeckState(state);
+            _shelfService?.ApplyPhoneTransfer(state);
             SyncTaskbarAppService();
         };
         _pcDeckService.PairingApprovalRequested += req =>
