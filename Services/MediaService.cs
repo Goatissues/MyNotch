@@ -758,10 +758,14 @@ public sealed class MediaService : IDisposable
             {
                 _artLruOrder.Remove(key);
                 _artLruOrder.AddFirst(key);
-                // Re-clone image pixels or keep separate ref via Encode? No, only store encoded or check null
-                image = entry.Art is null ? null : SKImage.FromEncodedData(entry.Art.Encode(SKEncodedImageFormat.Png, 90));
+                image = null;
+                if (entry.Art is not null)
+                {
+                    using SKData encoded = entry.Art.Encode(SKEncodedImageFormat.Png, 90);
+                    image = SKImage.FromEncodedData(encoded);
+                }
                 color = entry.Color;
-                return entry.Art is not null;
+                return image is not null;
             }
         }
         image = null;

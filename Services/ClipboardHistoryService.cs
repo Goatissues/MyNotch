@@ -25,6 +25,8 @@ public sealed class ClipboardHistoryService : IDisposable
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "MyNotch",
         "clipboard.dat");
+    private const string ProtectedImageExtension = ".dpapi";
+
     private static readonly string ImagesDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "MyNotch",
@@ -120,11 +122,13 @@ public sealed class ClipboardHistoryService : IDisposable
                 _imagePaths.TryGetValue(item.Id, out string? imgPath) &&
                 File.Exists(imgPath))
             {
+                byte[]? png = ReadProtectedImage(imgPath);
+                if (png is null) return;
                 var bmp = new BitmapImage();
-                using FileStream fs = File.OpenRead(imgPath);
+                using var ms = new MemoryStream(png);
                 bmp.BeginInit();
                 bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.StreamSource = fs;
+                bmp.StreamSource = ms;
                 bmp.EndInit();
                 bmp.Freeze();
                 Clipboard.SetImage(bmp);
@@ -263,15 +267,14 @@ public sealed class ClipboardHistoryService : IDisposable
             {
                 Directory.CreateDirectory(ImagesDir);
                 Guid id = Guid.NewGuid();
-                string imgPath = Path.Combine(ImagesDir, $"{id:N}.png");
+                string imgPath = Path.Combine(ImagesDir, $"{id:N}{ProtectedImageExtension}");
                 int pixelWidth = 0;
                 int pixelHeight = 0;
+                byte[] png;
 
                 if (Clipboard.ContainsData("PNG") && Clipboard.GetData("PNG") is MemoryStream pngStream)
                 {
-                    pngStream.Position = 0;
-                    using var fs = File.Create(imgPath);
-                    pngStream.CopyTo(fs);
+                    png = pngStream.ToArray();
                 }
                 else
                 {
@@ -279,11 +282,15 @@ public sealed class ClipboardHistoryService : IDisposable
                     if (src is null) return;
                     pixelWidth = src.PixelWidth;
                     pixelHeight = src.PixelHeight;
-                    using var fs = File.Create(imgPath);
+                    using var pngBuf = new MemoryStream();
                     var encoder = new PngBitmapEncoder();
                     encoder.Frames.Add(BitmapFrame.Create(src));
-                    encoder.Save(fs);
+                    encoder.Save(pngBuf);
+                    png = pngBuf.ToArray();
                 }
+
+                if (!TryDpapiProtect(png, out byte[] cipher)) return;
+                File.WriteAllBytes(imgPath, cipher);
 
                 SKImage? thumb = LoadDownscaledImage(imgPath, 220, out int origW, out int origH);
                 if (pixelWidth <= 0) pixelWidth = origW;
@@ -445,8 +452,9 @@ public sealed class ClipboardHistoryService : IDisposable
         origH = 0;
         try
         {
-            using var stream = File.OpenRead(path);
-            using var decoded = SKBitmap.Decode(stream);
+            byte[]? png = ReadProtectedImage(path);
+            if (png is null) return null;
+            using var decoded = SKBitmap.Decode(png);
             if (decoded is null || decoded.Width <= 0 || decoded.Height <= 0) return null;
 
             origW = decoded.Width;
@@ -550,6 +558,7 @@ public sealed class ClipboardHistoryService : IDisposable
                 SKImage? thumb = null;
                 if (!string.IsNullOrEmpty(imgPath) && File.Exists(imgPath))
                 {
+                    imgPath = MigrateLegacyImage(imgPath);
                     _imagePaths[id] = imgPath;
                     thumb = LoadDownscaledImage(imgPath, 220, out _, out _);
                 }
@@ -630,6 +639,35 @@ public sealed class ClipboardHistoryService : IDisposable
             item.Thumbnail?.Dispose();
         }
         _items.Clear();
+    }
+
+    private static byte[]? ReadProtectedImage(string path)
+    {
+        try
+        {
+            return TryDpapiUnprotect(File.ReadAllBytes(path), out byte[] plain) ? plain : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string MigrateLegacyImage(string imgPath)
+    {
+        if (!imgPath.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return imgPath;
+        try
+        {
+            if (!TryDpapiProtect(File.ReadAllBytes(imgPath), out byte[] cipher)) return imgPath;
+            string protectedPath = Path.ChangeExtension(imgPath, ProtectedImageExtension);
+            File.WriteAllBytes(protectedPath, cipher);
+            File.Delete(imgPath);
+            return protectedPath;
+        }
+        catch
+        {
+            return imgPath;
+        }
     }
 
     private static bool TryDpapiProtect(byte[] plain, out byte[] cipher)

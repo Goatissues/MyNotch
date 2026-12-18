@@ -155,7 +155,7 @@ public sealed class TaskbarAppService : IDisposable
         }
         catch (Exception ex)
         {
-            AppLog.Write($"Launch Start Menu app: {entry.DisplayName}", ex);
+            AppLog.Write("Launch Start Menu app", ex);
         }
     }
 
@@ -465,7 +465,7 @@ public sealed class TaskbarAppService : IDisposable
         }
         catch (Exception ex)
         {
-            AppLog.Write($"Taskbar activate/launch ({item.DisplayName})", ex);
+            AppLog.Write("Taskbar activate/launch", ex);
         }
     }
 

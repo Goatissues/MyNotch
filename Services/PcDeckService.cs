@@ -168,6 +168,7 @@ public sealed class PcDeckService : IDisposable
     public event Action? MediaPreviousRequested;
     public event Action<float>? MediaSeekRequested;
     public event Action<float>? VolumeSetRequested;
+    public event Action<int>? BrightnessSetRequested;
     public event Action? VolumeMuteToggleRequested;
     public event Action? MicMuteToggleRequested;
     public event Action? ScreenshotRequested;
@@ -1349,6 +1350,12 @@ public sealed class PcDeckService : IDisposable
                 case "mute":
                     _ = _dispatcher.BeginInvoke(() => VolumeMuteToggleRequested?.Invoke());
                     break;
+                case "brightness":
+                {
+                    int briPct = (int)MathF.Round((float)(root.TryGetProperty("value", out var bv) ? bv.GetDouble() : 50));
+                    _ = _dispatcher.BeginInvoke(() => BrightnessSetRequested?.Invoke(Math.Clamp(briPct, 0, 100)));
+                    break;
+                }
                 case "launch_app":
                 {
                     string key = root.TryGetProperty("key", out var k) ? k.GetString() ?? string.Empty : string.Empty;
@@ -2557,328 +2564,280 @@ public sealed class PcDeckService : IDisposable
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="MyNotch" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="theme-color" content="#0D0F14" />
+    <meta name="theme-color" content="#090A0D" />
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-icon.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json?t={{Uri.EscapeDataString(token)}}" />
     <title>MyNotch Deck</title>
     <style>
       :root{
-        --bg:#000000;--card:#121214;--card2:#1c1c20;--border:rgba(255,255,255,.11);--border2:rgba(255,255,255,.20);
-        --txt:#f4f4f5;--mut:#8b8b92;--dim:#55555c;--acc:#f4f4f5;--nred:#d71921;--recBg:rgba(215,25,33,.16);
-        --pillBg:#111113;--playBg:#f4f4f5;--playFg:#000000;--grid:rgba(255,255,255,.055);
-        --mono:ui-monospace,'SF Mono','JetBrains Mono',Menlo,Consolas,monospace;
+        --bg:#090A0D;--card:#13151B;--card2:#1A1D25;--border:rgba(255,255,255,.08);--border2:rgba(255,255,255,.16);
+        --txt:#F4F5F7;--mut:#9BA3B0;--dim:#5C6370;--live:#22C55E;--warn:#F59E0B;--danger:#EF4444;
+        --dangerBg:rgba(239,68,68,.12);--dangerBr:rgba(239,68,68,.34);--inv:#F4F5F7;--invFg:#090A0D;
+        --nav:rgba(19,21,27,.84);--ease:cubic-bezier(0.22,1,0.36,1);
+        --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+        --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
       }
-      body.look-frosted{
-        --card:rgba(20,20,24,.66);--card2:rgba(38,38,44,.76);--pillBg:rgba(16,16,20,.72);
-      }
-      body.look-frosted .art-card,body.look-frosted .stat-tile,body.look-frosted .pwr-card,body.look-frosted .mcard,body.look-frosted .app-tile,body.look-frosted .pad-stage,body.look-frosted .dock,body.look-frosted .seg,body.look-frosted .shelf-card,body.look-frosted .fitem,body.look-frosted .install-card{backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px)}
       body.theme-light{
-        --bg:#f4f4f2;--card:#ffffff;--card2:#eaeae6;--border:rgba(0,0,0,.10);--border2:rgba(0,0,0,.22);
-        --txt:#111113;--mut:#67676e;--dim:#a1a1a8;--acc:#111113;--nred:#d71921;--recBg:rgba(215,25,33,.10);
-        --pillBg:#ffffff;--playBg:#111113;--playFg:#ffffff;--grid:rgba(0,0,0,.055);
+        --bg:#F5F6F8;--card:#FFFFFF;--card2:#EDEFF3;--border:rgba(0,0,0,.08);--border2:rgba(0,0,0,.16);
+        --txt:#0B0D12;--mut:#5C6573;--dim:#9AA1AD;--inv:#0B0D12;--invFg:#FFFFFF;--nav:rgba(255,255,255,.88);
       }
-      body.theme-light.look-frosted{
-        --card:rgba(255,255,255,.72);--card2:rgba(242,242,240,.84);--pillBg:rgba(255,255,255,.76);
-      }
-      *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
-      html,body{margin:0;padding:0;width:100%;height:100dvh;background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',Roboto,sans-serif;overflow:hidden}
-      .bg-wrap{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none;background:radial-gradient(var(--grid) 1px,transparent 1px) 0 0/14px 14px,var(--bg)}
-      .bg-art{position:absolute;inset:-44px;background-size:cover;background-position:center;filter:blur(58px) saturate(.35) brightness(.28);-webkit-filter:blur(58px) saturate(.35) brightness(.28);opacity:0;transition:opacity .45s ease}
-      body.look-frosted .bg-art.ready{opacity:.88}
-      body.look-dark .bg-art{display:none}
-      body.theme-light .bg-art{filter:blur(58px) saturate(.28) brightness(1.12);opacity:.26}
-      .app{position:relative;z-index:1;display:flex;flex-direction:column;height:100dvh;max-width:740px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 10px) calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 12px) calc(env(safe-area-inset-left) + 16px);gap:11px}
-
-      /* Hardware Status Header */
-      .hdr-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-shrink:0}
-      .top-pill{display:inline-flex;align-items:center;gap:8px;padding:7px 13px;border-radius:999px;background:var(--pillBg);border:1px solid var(--border);font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--txt);max-width:72%}
-      .top-pill span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      .top-pill.rec{background:var(--recBg);border-color:rgba(215,25,33,.65);color:#fff}
-      .sq-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;flex-shrink:0}
-      .sq-dot.off{background:var(--nred)}
-      .top-pill.rec .sq-dot{background:var(--nred);animation:npulse 1.2s infinite}
-      @keyframes npulse{0%,100%{opacity:1}50%{opacity:.28 } }
-      .deck-tag{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut)}
-
-      .views{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
-      .view{display:none;flex:1;min-height:0;flex-direction:column;gap:12px}
-      .view.active{display:flex}
-
-      /* Now Playing */
-      .now-body{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;gap:10px;padding:4px 0}
-      .art-card{width:min(68vw,258px);aspect-ratio:1/1;border-radius:26px;overflow:hidden;background:var(--card);border:1px solid var(--border);box-shadow:inset 0 1px 0 rgba(255,255,255,.08);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;position:relative}
-      .art-card::after{content:'';position:absolute;inset:7px;border-radius:19px;border:1px solid rgba(255,255,255,.06);pointer-events:none;z-index:2}
-      .art-card::before{content:'';position:absolute;inset:0;background:radial-gradient(circle at 50% 0%,rgba(255,255,255,.07),transparent 62%);pointer-events:none;z-index:1}
-      .art-badge{position:absolute;top:13px;left:13px;z-index:3;display:none;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:rgba(10,10,12,.72);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-family:var(--mono);font-size:9.5px;letter-spacing:.11em;color:#f4f4f5}
-      .art-badge.live{display:inline-flex}
-      .eq-bars{display:inline-flex;align-items:flex-end;gap:2px;height:9px}
-      .eq-bars span{width:2px;border-radius:1px;background:var(--nred);animation:eq .85s ease-in-out infinite}
-      .eq-bars span:nth-child(1){height:4px;animation-delay:0s}.eq-bars span:nth-child(2){height:9px;animation-delay:.2s}.eq-bars span:nth-child(3){height:6px;animation-delay:.4s}
-      @keyframes eq{0%,100%{transform:scaleY(.45) }50%{transform:scaleY(1) } }
-      .art-card img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
-      .art-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px;position:relative;z-index:2}
-      .art-empty svg{width:48px;height:48px;stroke:var(--mut);fill:none;stroke-width:1.4}
-      .now-meta{width:100%;text-align:center}
-      .track-title{font-size:20px;font-weight:700;letter-spacing:-.025em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .track-artist{font-size:13px;color:var(--mut);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .now-controls{width:100%;max-width:420px;display:flex;flex-direction:column;gap:12px}
-      .scrub-row,.vol-row{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:11px;color:var(--mut);font-variant-numeric:tabular-nums}
-      input[type=range]{flex:1;-webkit-appearance:none;appearance:none;height:5px;border-radius:999px;--pct:0%;background:linear-gradient(to right,var(--txt) var(--pct),var(--card2) var(--pct));outline:none;border:1px solid var(--border)}
-      input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:14px;height:14px;border-radius:50%;background:var(--txt);border:2px solid var(--bg);cursor:pointer;transition:transform .1s ease}
-      input[type=range]:active::-webkit-slider-thumb{transform:scale(1.18)}
-      input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--txt);border:2px solid var(--bg);cursor:pointer}
-      .transport{display:flex;align-items:center;justify-content:center;gap:22px}
-      .cbtn{width:48px;height:48px;border-radius:50%;border:1px solid var(--border);background:var(--card);color:var(--txt);display:grid;place-items:center;cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,.06);transition:transform .1s ease,background .12s ease}
-      .cbtn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
-      .cbtn.play{width:64px;height:64px;border:1px solid rgba(255,255,255,.22);background:var(--playBg);color:var(--playFg);box-shadow:0 6px 20px rgba(0,0,0,.35)}
-      .cbtn.play svg{width:22px;height:22px;fill:currentColor;stroke:none}
-      .cbtn:active{transform:scale(.93);background:var(--card2)}
-      .cbtn.play:active{background:var(--playBg);opacity:.88}
-      .cbtn.sm{width:34px;height:34px}
-      .cbtn.sm svg{width:15px;height:15px}
-
-      /* Trackpad */
-      .pad-stage{flex:1;min-height:0;border-radius:26px;background:radial-gradient(rgba(255,255,255,.07) 1px,transparent 1px) 0 0/16px 16px,var(--card);border:1px solid var(--border);box-shadow:inset 0 1px 0 rgba(255,255,255,.06);position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;color:var(--mut);font-family:var(--mono);font-size:11px;letter-spacing:.06em;line-height:1.75;text-transform:uppercase;touch-action:none}
-      .pad-stage::before{content:'SURFACE // XY';position:absolute;top:12px;left:15px;font-family:var(--mono);font-size:9px;letter-spacing:.14em;color:var(--dim);pointer-events:none}
-      .pad-stage::after{content:'2F SCROLL';position:absolute;bottom:12px;right:15px;font-family:var(--mono);font-size:9px;letter-spacing:.14em;color:var(--dim);pointer-events:none}
-      body.theme-light .pad-stage{background:radial-gradient(rgba(0,0,0,.08) 1px,transparent 1px) 0 0/16px 16px,var(--card)}
+      *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+      [hidden],.hidden{display:none !important}
+      html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--txt);font-family:var(--sans);overflow:hidden;overflow-x:hidden;-webkit-font-smoothing:antialiased;color-scheme:dark}
+      body.theme-light{color-scheme:light}
+      button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+      input,textarea{font:inherit}
+      svg{stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+    
+      .app{display:flex;flex-direction:column;height:100dvh;max-width:560px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 12px) max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));gap:12px;min-width:0;overflow-x:hidden}
+    
+      .hdr{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:32px;flex-shrink:0}
+      .brand{display:flex;align-items:center;gap:9px;min-width:0}
+      .conn{width:8px;height:8px;border-radius:50%;background:var(--warn);flex-shrink:0;transition:background-color 160ms var(--ease)}
+      .conn.live{background:var(--live)}
+      .conn.off{background:var(--dim)}
+      .wordmark{font-size:17px;font-weight:700;letter-spacing:-.02em}
+      .hdr-r{display:flex;align-items:center;gap:8px;min-width:0}
+      .pill{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 11px;border-radius:999px;background:var(--card);border:1px solid var(--border);font-size:12px;font-weight:600;color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
+      .pill b{color:var(--txt);font-weight:600}
+      .pill .sep{width:1px;height:12px;background:var(--border2)}
+      .pill.rec{color:var(--danger);border-color:var(--dangerBr);background:var(--dangerBg)}
+      .rdot{width:6px;height:6px;border-radius:50%;background:var(--danger);animation:blink 1.2s ease-in-out infinite}
+      @keyframes blink{50%{opacity:.25} }
+    
+      .offline{display:none;flex:1;min-height:0;align-items:center;justify-content:center}
+      body.is-disconnected .offline{display:flex}
+      body.is-disconnected .views,body.is-disconnected .dock{display:none}
+      .off-card{width:100%;max-width:360px;background:var(--card);border:1px solid var(--border);border-radius:22px;padding:24px 20px;display:flex;flex-direction:column;gap:16px}
+      .off-title{margin:0;font-size:21px;font-weight:700;letter-spacing:-.02em}
+      .off-msg{margin:6px 0 0;color:var(--mut);font-size:13.5px;line-height:1.5}
+      .off-meta{font-size:12px;color:var(--dim);text-align:center;font-variant-numeric:tabular-nums}
+    
+      .views{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;overflow-x:hidden}
+      .view{display:none;flex:1;min-height:0;flex-direction:column;gap:14px;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding:2px 2px 18px;scrollbar-width:none;min-width:0}
+      .view::-webkit-scrollbar{display:none}
+      .view.active{display:flex;animation:viewIn 160ms var(--ease)}
+      @keyframes viewIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none} }
+    
+      .sec{display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-width:0}
+      .sec h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-.02em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .sec .meta{font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
+      .lbl{font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin:6px 2px -4px}
+      .card{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:14px;min-width:0;display:flex;flex-direction:column;gap:12px}
+    
+      .btn{width:100%;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;font-size:14.5px;font-weight:600;background:var(--card2);border:1px solid var(--border);color:var(--txt);transition:transform 160ms var(--ease),background-color 160ms var(--ease);min-width:0}
+      .btn svg{width:18px;height:18px}
+      .btn.pri{background:var(--inv);color:var(--invFg);border-color:transparent}
+      .btn.sm{width:auto;height:40px;padding:0 14px;border-radius:999px;font-size:13px}
+      .btn.ghost{color:var(--danger);background:var(--dangerBg);border-color:var(--dangerBr)}
+      .btn:disabled{opacity:.5}
+      .btn:active,.tile:active,.pwr:active,.mcard:active,.pill-btn:active,.app-tile:active,.drop:active,.dl:active,.dnav:active,.kkey:active,.kbd-send:active,.bsearch-go:active{transform:scale(.97)}
+      .btn:active,.tile:active,.mcard:active,.app-tile:active,.pwr:active,.kkey:active,.drop:active{background:var(--card2)}
+    
+      .pad{position:relative;height:clamp(230px,44vh,360px);flex-shrink:0;border-radius:22px;background:var(--card);border:1px solid var(--border);overflow:hidden;touch-action:none;display:flex;align-items:center;justify-content:center;text-align:center}
       #padDots{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-      .pad-btns{display:flex;gap:8px;height:50px;flex-shrink:0}
-      .pbtn{flex:1;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--txt);font-size:13.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
-      .pbtn.kbd{flex:0 0 58px}
-      .pbtn svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
-      .pbtn:active{background:var(--card2)}
-      .kbd-drawer{display:none;flex-direction:column;gap:8px;flex-shrink:0}
+      #padHint{position:relative;font-size:14px;font-weight:600;color:var(--mut);line-height:1.4;pointer-events:none;transition:opacity 160ms var(--ease);padding:0 24px}
+      #padHint small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-top:6px;line-height:1.5}
+      .row3{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 56px;gap:8px}
+      .row3 .btn.icon{width:56px;padding:0}
+      .kbd-drawer{display:none;flex-direction:column;gap:8px}
       .kbd-drawer.open{display:flex}
       .kbd-row{display:flex;gap:8px}
-      .kbd-row input{flex:1;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:11px 13px;color:var(--txt);font-size:14.5px;outline:none;user-select:text}
+      .kbd-row input{flex:1;min-width:0;height:44px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:0 13px;color:var(--txt);font-size:15px;outline:none;user-select:text;-webkit-user-select:text}
       .kbd-row input:focus{border-color:var(--border2)}
-      .kbd-send{border:none;border-radius:14px;padding:0 18px;background:var(--playBg);color:var(--playFg);font-weight:700;font-size:13px;cursor:pointer}
-      .kbd-keys{display:flex;gap:6px;overflow-x:auto}
-      .kkey{border:1px solid var(--border);background:var(--card);color:var(--txt);border-radius:999px;padding:7px 13px;font-family:var(--mono);font-size:11px;font-weight:600;white-space:nowrap;cursor:pointer}
-
-      /* Apps */
-      .sec-hdr{display:flex;justify-content:space-between;align-items:baseline;padding:2px 2px}
-      .sec-hdr h2{margin:0;font-size:21px;font-weight:700;letter-spacing:-.02em}
-      .sec-code{font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;color:var(--mut);text-transform:uppercase}
-      .apps-grid{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:max-content;gap:8px;padding-bottom:6px}
-      .app-tile{aspect-ratio:1/1;border-radius:18px;border:1px solid var(--border);background:var(--card);color:var(--txt);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:8px;position:relative;cursor:pointer;transition:transform .1s ease,background .12s ease}
-      .app-tile:active{transform:scale(.94);background:var(--card2)}
-      .app-tile img,.app-fb{width:32px;height:32px;border-radius:9px;object-fit:contain}
-      .app-fb{background:var(--card2);border:1px solid var(--border);display:grid;place-items:center;font-family:var(--mono);font-weight:700;font-size:14px}
-      .app-tile span{font-size:11px;font-weight:500;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      .pin-tag{position:absolute;top:7px;right:7px;width:5px;height:5px;border-radius:50%;background:var(--nred)}
-      .app-tile.selected{border-color:var(--border2);background:var(--card2)}
-      .bsearch{display:flex;align-items:center;gap:8px;height:44px;background:var(--card);border:1px solid var(--border);border-radius:18px;padding:0 6px 0 14px;flex-shrink:0;transition:border-color .12s ease}
+      .kbd-send{height:44px;padding:0 16px;border-radius:14px;background:var(--inv);color:var(--invFg);font-weight:600;font-size:14px;flex-shrink:0}
+      .kbd-keys{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+      .kkey{flex-shrink:0;height:36px;padding:0 13px;border-radius:999px;background:var(--card);border:1px solid var(--border);font-size:13px;font-weight:600;white-space:nowrap;transition:transform 160ms var(--ease),background-color 160ms var(--ease)}
+    
+      .tiles{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+      .tile{min-height:96px;border-radius:18px;background:var(--card);border:1px solid var(--border);display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:10px;padding:14px;text-align:left;transition:transform 160ms var(--ease),background-color 160ms var(--ease);min-width:0}
+      .tile svg{width:22px;height:22px}
+      .tile span{font-size:14px;font-weight:600}
+      .tile-bri{min-height:96px;border-radius:18px;background:var(--card);border:1px solid var(--border);display:flex;flex-direction:column;justify-content:space-between;gap:10px;padding:14px;min-width:0}
+      .tile-top{display:flex;align-items:center;gap:8px;min-width:0}
+      .tile-top svg{width:22px;height:22px}
+      .tile-top span{font-size:14px;font-weight:600;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .tile-top b{font-size:13px;font-weight:600;color:var(--mut);font-variant-numeric:tabular-nums}
+    
+      .stats3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+      .stat{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:12px 10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+      .stat-k{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);display:flex;align-items:center;gap:6px;min-width:0}
+      .stat-v{font-size:22px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+      .bars{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px;margin-top:2px}
+      .bars span{height:4px;border-radius:2px;background:var(--card2);transition:background-color 160ms var(--ease)}
+      .bars span.on{background:var(--txt)}
+      .bars.hot span.on{background:var(--danger)}
+      .bars.chg span.on{background:var(--live)}
+      .chg-dot{display:none;width:6px;height:6px;border-radius:50%;background:var(--live)}
+      .net{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+      .net div{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:11px 12px;display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:var(--mut);min-width:0}
+      .net b{color:var(--txt);font-weight:600;font-variant-numeric:tabular-nums}
+    
+      .seg{display:flex;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:3px;gap:3px;flex-shrink:0}
+      .seg button{flex:1;min-width:0;height:38px;border-radius:11px;color:var(--mut);font-size:13px;font-weight:600;transition:background-color 160ms var(--ease),color 160ms var(--ease)}
+      .seg button.active{background:var(--inv);color:var(--invFg)}
+      .mode-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+      .mcard{min-height:84px;border-radius:16px;background:var(--card);border:1px solid var(--border);color:var(--txt);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-size:12.5px;font-weight:600;padding:8px 6px;position:relative;transition:transform 160ms var(--ease),background-color 160ms var(--ease);min-width:0}
+      .mcard svg{width:22px;height:22px}
+      .mcard.rec{color:var(--danger);border-color:var(--dangerBr);background:var(--dangerBg)}
+      .mcard.rec::after{content:'';position:absolute;top:10px;right:10px;width:6px;height:6px;border-radius:50%;background:var(--danger)}
+      .present-wrap{display:flex;flex-direction:column;gap:8px}
+      .present-timer{text-align:center;font-size:32px;font-weight:700;font-variant-numeric:tabular-nums;padding:6px 0}
+      .present-big{min-height:96px;border-radius:18px;background:var(--inv);color:var(--invFg);display:flex;align-items:center;justify-content:center;gap:10px;font-size:15px;font-weight:600;transition:transform 160ms var(--ease)}
+      .present-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+      .present-row .mcard{min-height:64px}
+      .pwr2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+      .pwr{height:52px;border-radius:14px;background:var(--card);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:600;transition:transform 160ms var(--ease),background-color 160ms var(--ease),border-color 160ms var(--ease);min-width:0}
+      .pwr svg{width:18px;height:18px}
+      .pwr.danger{color:var(--danger)}
+      .pwr.armed{background:var(--danger);border-color:var(--danger);color:#FFFFFF}
+      .inst{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:13px 14px;min-width:0}
+      .inst-t{font-size:14px;font-weight:600}
+      .inst-s{font-size:12px;color:var(--mut);margin-top:2px}
+    
+      .media{display:flex;flex-direction:column;align-items:center;gap:16px;padding-top:4px}
+      .art{position:relative;width:min(64vw,248px);aspect-ratio:1/1;border-radius:20px;overflow:hidden;background:var(--card);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+      .art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+      .art-empty{display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--mut);text-align:center;padding:16px}
+      .art-empty svg{width:40px;height:40px;margin-bottom:4px}
+      .art-empty b{color:var(--txt);font-size:15px;font-weight:600}
+      .art-empty span{font-size:12.5px}
+      .art-badge{position:absolute;top:10px;left:10px;z-index:2;display:none;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;background:rgba(9,10,13,.72);color:#F4F5F7;font-size:11px;font-weight:600;letter-spacing:.04em}
+      .art-badge.live{display:inline-flex}
+      .live-dot{width:6px;height:6px;border-radius:50%;background:var(--live)}
+      .np{width:100%;text-align:center;min-width:0}
+      .track-title{font-size:20px;font-weight:700;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .track-artist{font-size:14px;color:var(--mut);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .scrub{width:100%;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+      .scrub span{min-width:36px}
+      .scrub span:last-child{text-align:right}
+      .transport{width:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr);gap:10px}
+      .pill-btn{height:60px;border-radius:999px;background:var(--card2);border:1px solid var(--border);color:var(--txt);display:flex;align-items:center;justify-content:center;transition:transform 160ms var(--ease),background-color 160ms var(--ease);min-width:0}
+      .pill-btn svg{width:22px;height:22px}
+      .pill-btn.play{background:var(--inv);color:var(--invFg);border-color:transparent}
+      .pill-btn.play svg{width:24px;height:24px;fill:currentColor;stroke:none}
+      .pill-btn.sm{height:44px;flex:0 0 48px;border-radius:14px}
+      .pill-btn.sm svg{width:20px;height:20px}
+      .vol{width:100%;display:flex;align-items:center;gap:10px}
+      .vol-val{width:34px;text-align:right;font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}
+    
+      .rng{position:relative;flex:1;min-width:0;height:28px;display:flex;align-items:center}
+      .rng::before{content:'';position:absolute;left:0;right:0;top:12px;height:4px;border-radius:4px;background:var(--border2)}
+      .rng::after{content:'';position:absolute;left:0;top:12px;width:var(--pct,0%);height:4px;border-radius:4px;background:var(--txt);pointer-events:none}
+      .rng input{position:relative;z-index:1;width:100%;height:28px;margin:0;-webkit-appearance:none;appearance:none;background:transparent;outline:none;cursor:pointer}
+      .rng input::-webkit-slider-runnable-track{height:28px;background:transparent}
+      .rng input::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:20px;height:20px;margin-top:4px;border-radius:50%;background:var(--txt);border:0;box-shadow:0 0 0 3px var(--bg);transition:transform 160ms var(--ease)}
+      .rng input:active::-webkit-slider-thumb{transform:scale(1.12)}
+      .rng input::-moz-range-track{height:28px;background:transparent;border:0}
+      .rng input::-moz-range-thumb{width:20px;height:20px;border:0;border-radius:50%;background:var(--txt)}
+      .rng input:disabled{opacity:.4}
+    
+      .bsearch{display:flex;align-items:center;gap:8px;height:44px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:0 6px 0 13px;flex-shrink:0;transition:border-color 160ms var(--ease);min-width:0}
       .bsearch:focus-within{border-color:var(--border2)}
-      .bsearch-ico{width:15px;height:15px;stroke:var(--mut);fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
-      .bsearch input{flex:1;min-width:0;height:100%;background:transparent;border:none;color:var(--txt);font-size:13.5px;outline:none;user-select:text}
-      .bsearch input::placeholder{color:var(--mut)}
-      .bsearch-go{width:32px;height:32px;border:none;border-radius:12px;background:transparent;color:var(--mut);display:grid;place-items:center;cursor:pointer;flex-shrink:0;transition:color .12s ease,background .12s ease}
-      .bsearch-go svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
+      .bsearch-ico{width:16px;height:16px;color:var(--mut)}
+      .bsearch input{flex:1;min-width:0;height:100%;background:transparent;border:0;color:var(--txt);font-size:15px;outline:none;user-select:text;-webkit-user-select:text}
+      .bsearch input::placeholder{color:var(--dim)}
+      .bsearch-go{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--mut);flex-shrink:0;transition:transform 160ms var(--ease),background-color 160ms var(--ease),color 160ms var(--ease)}
+      .bsearch-go svg{width:17px;height:17px}
       .bsearch:focus-within .bsearch-go{color:var(--txt)}
-      .bsearch-go:active{background:var(--card2)}
-
-      /* Segmented Switches */
-      .seg{display:flex;background:var(--card);border:1px solid var(--border);border-radius:999px;padding:3px;gap:3px;flex-shrink:0}
-      .seg button{flex:1;border:none;background:transparent;color:var(--mut);border-radius:999px;padding:8px 4px;font-size:12px;font-weight:600;cursor:pointer;transition:background .15s ease,color .15s ease}
-      .seg button.active{background:var(--playBg);color:var(--playFg)}
-
-      /* Modes */
-      .mode-body{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
-      .mode-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;flex:1;align-content:start}
-      .mcard{aspect-ratio:1/1;border-radius:20px;border:1px solid var(--border);background:var(--card);color:var(--txt);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;font-size:12px;font-weight:600;padding:8px;cursor:pointer;position:relative;transition:transform .1s ease,background .12s ease}
-      .mcard svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
-      .mcard:active{transform:scale(.95);background:var(--card2)}
-      .mcard.rec{background:var(--recBg);border-color:rgba(215,25,33,.65);color:#f87171}
-      .mcard.rec::after{content:'';position:absolute;top:10px;right:10px;width:6px;height:6px;border-radius:50%;background:var(--nred)}
-      .present-wrap{flex:1;display:flex;flex-direction:column;gap:10px}
-      .present-timer{text-align:center;font-family:var(--mono);font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.04em;margin-top:4px}
-      .present-big{flex:1;min-height:110px;border-radius:24px;border:1px solid var(--border);background:var(--card);color:var(--txt);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-size:16px;font-weight:600;cursor:pointer}
-      .present-big svg{width:26px;height:26px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-      .present-big:active{transform:scale(.97);background:var(--card2)}
-      .present-row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;height:66px}
-
-      /* PC Stats & Hardware Widgets */
-      .pc-scroll{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:12px;padding-bottom:6px}
-      .stats-3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-      .stat-tile{position:relative;overflow:hidden;border-radius:18px;border:1px solid var(--border);background:var(--card);padding:13px 10px 14px;display:flex;flex-direction:column;gap:4px}
-      .stat-k{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);display:flex;align-items:center;justify-content:space-between}
-      .stat-v{font-family:var(--mono);font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em;margin-top:2px}
-      .stat-dots{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;margin-top:7px}
-      .stat-dots span{height:5px;border-radius:999px;background:var(--card2);transition:background .25s ease}
-      .stat-dots span.on{background:var(--txt)}
-      .stat-dots.hot span.on{background:var(--nred)}
-      .stat-dots.chg span.on{background:#22c55e}
-      .chg-dot{display:none;width:5px;height:5px;border-radius:50%;background:#22c55e}
-      .net-bar{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-      .net-pill{border-radius:14px;border:1px solid var(--border);background:var(--card);padding:10px 12px;display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:11px;color:var(--mut)}
-      .net-pill b{color:var(--txt);font-weight:700;font-variant-numeric:tabular-nums}
-      .pwr-2x2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-      .pwr-card{border-radius:18px;border:1px solid var(--border);background:var(--card);color:var(--txt);padding:15px 14px;display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:600;cursor:pointer;transition:transform .1s ease,background .12s ease}
-      .pwr-card svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
-      .pwr-card:active{transform:scale(.96);background:var(--card2)}
-      .pwr-card.danger{color:#f87171}
-      .pwr-card.danger.armed{background:var(--nred);color:#fff;border-color:var(--nred)}
-      .sub-lbl{font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);margin:2px 2px -4px}
-      .forget-btn{width:100%;border-radius:999px;border:1px solid rgba(215,25,33,.38);background:var(--recBg);color:#f87171;padding:13px;font-family:var(--mono);font-size:12px;letter-spacing:.04em;text-transform:uppercase;font-weight:600;cursor:pointer}
-
-      /* Bottom Navigation Pill */
-      .dock{display:flex;justify-content:space-around;align-items:center;border-radius:999px;background:var(--pillBg);border:1px solid var(--border);padding:4px;gap:2px;flex-shrink:0}
-      .dnav{flex:1;min-width:0;border:none;background:transparent;color:var(--mut);border-radius:999px;padding:7px 2px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9.5px;font-weight:600;letter-spacing:.01em;cursor:pointer;transition:background .15s ease,color .15s ease}
-      .dnav svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
-      .dnav.active{background:var(--card2);color:var(--txt)}
-      .dnav.active svg{stroke:var(--nred)}
-
-      /* Unified File Shelf & Install App */
-      .hdr-right{display:flex;align-items:center;gap:8px;flex-shrink:0}
-      .inst-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border2);background:var(--card2);color:var(--txt);border-radius:999px;padding:5px 10px;font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
-      .inst-chip svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-      .inst-chip.hidden{display:none}
-      .files-scroll{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding-bottom:6px}
-      .shelf-card{background:var(--card);border:1px solid var(--border);border-radius:22px;padding:16px;display:flex;flex-direction:column;gap:12px}
-      .shelf-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
-      .shelf-title{font-size:15px;font-weight:700;letter-spacing:-.01em}
-      .shelf-sub{font-size:12px;color:var(--mut);margin-top:2px}
-      .upload-btn{width:100%;border:1px dashed var(--border2);background:var(--card2);color:var(--txt);border-radius:16px;padding:15px 14px;display:flex;align-items:center;justify-content:center;gap:9px;font-size:13.5px;font-weight:600;cursor:pointer;transition:transform .12s ease,border-color .15s ease}
-      .upload-btn:active{transform:scale(.985)}
-      .upload-btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-      .up-prog{display:none;flex-direction:column;gap:6px}
-      .up-prog.show{display:flex}
-      .up-bar-bg{height:6px;border-radius:999px;background:var(--card2);overflow:hidden}
-      .up-bar{height:100%;width:0%;background:var(--txt);border-radius:999px;transition:width .12s linear}
-      .up-stat{font-family:var(--mono);font-size:10.5px;color:var(--mut);display:flex;justify-content:space-between;gap:8px}
+      .apps-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+      .app-tile{aspect-ratio:1/1;border-radius:16px;background:var(--card);border:1px solid var(--border);color:var(--txt);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:8px 6px;position:relative;min-width:0;transition:transform 160ms var(--ease),background-color 160ms var(--ease),border-color 160ms var(--ease)}
+      .app-tile img,.app-fb{width:34px;height:34px;border-radius:10px;object-fit:contain}
+      .app-fb{background:var(--card2);display:grid;place-items:center;font-weight:700;font-size:15px}
+      .app-tile span{font-size:11.5px;font-weight:500;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .app-tile.selected{border-color:var(--border2);background:var(--card2)}
+      .pin-tag{position:absolute;top:8px;right:8px;width:5px;height:5px;border-radius:50%;background:var(--mut)}
+    
+      .send{transition:border-color 160ms var(--ease),background-color 160ms var(--ease)}
+      .send.over{border-color:var(--border2);background:var(--card2)}
+      .card-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+      .ttl{font-size:15px;font-weight:600}
+      .sub{font-size:12px;color:var(--mut);margin-top:2px;line-height:1.4}
+      .drop{width:100%;min-height:104px;border-radius:16px;border:1px dashed var(--border2);background:var(--card2);color:var(--mut);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-size:13.5px;font-weight:500;text-align:center;padding:12px;transition:transform 160ms var(--ease),background-color 160ms var(--ease)}
+      .drop svg{width:24px;height:24px;color:var(--txt)}
+      .drop:disabled{opacity:.6}
+      .prog{display:none;flex-direction:column;gap:7px}
+      .prog.show{display:flex}
+      .bar-bg{height:4px;border-radius:4px;background:var(--border2);overflow:hidden}
+      .bar{height:100%;width:0%;background:var(--txt);border-radius:4px;transition:width 120ms linear}
+      .prog-st{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--mut);font-variant-numeric:tabular-nums;min-width:0}
+      .prog-st span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+      .prog.ok #upName{color:var(--live)}
+      .prog.err #upName{color:var(--danger)}
+      .txt{width:100%;min-height:76px;resize:none;background:var(--card2);border:1px solid var(--border);border-radius:14px;padding:12px 13px;color:var(--txt);font-size:15px;line-height:1.4;outline:none;user-select:text;-webkit-user-select:text}
+      .txt:focus{border-color:var(--border2)}
+      .clip{font-family:var(--mono);font-size:12.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word;max-height:120px;overflow:auto;color:var(--txt);user-select:text;-webkit-user-select:text}
       .flist{display:flex;flex-direction:column;gap:8px}
-      .fitem{display:flex;align-items:center;gap:11px;background:var(--card);border:1px solid var(--border);border-radius:18px;padding:11px 12px}
-      .fext{width:40px;height:40px;border-radius:12px;background:var(--card2);border:1px solid var(--border);display:grid;place-items:center;font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.04em;color:var(--txt);flex-shrink:0;text-transform:uppercase}
+      .frow{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:10px 12px;min-width:0}
+      .fext{width:44px;height:44px;border-radius:12px;background:var(--card2);border:1px solid var(--border);display:grid;place-items:center;font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;flex-shrink:0;color:var(--txt);overflow:hidden}
       .fmeta{flex:1;min-width:0}
-      .fname{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .fsize{font-family:var(--mono);font-size:10.5px;color:var(--mut);margin-top:2px}
-      .fdl{border:none;border-radius:999px;background:var(--playBg);color:var(--playFg);padding:8px 13px;font-size:12px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:5px;flex-shrink:0}
-      .fdl svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
-      .shelf-txt{width:100%;min-height:72px;resize:none;background:var(--card2);border:1px solid var(--border);border-radius:16px;padding:12px 14px;color:var(--txt);font-family:inherit;font-size:14px;line-height:1.4;outline:none;user-select:text}
-      .shelf-txt:focus{border-color:var(--border2)}
-      .shelf-btn{width:100%;border:none;border-radius:999px;background:var(--playBg);color:var(--playFg);padding:12px 16px;font-size:13.5px;font-weight:700;cursor:pointer;white-space:nowrap}
-      .shelf-btn:disabled{opacity:.5}
-      .shelf-btn.sm{width:auto;padding:8px 14px;font-size:12px}
-      .clip-txt{font-family:var(--mono);font-size:12px;line-height:1.45;color:var(--txt);white-space:pre-wrap;word-break:break-word;max-height:110px;overflow:auto;user-select:text}
-      .fempty{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:22px 16px;text-align:center;color:var(--mut);font-size:12.5px;line-height:1.5}
-      .install-card{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:14px;display:flex;align-items:center;justify-content:space-between;gap:12px}
-      .install-card.hidden{display:none}
-      .install-btn{border:none;border-radius:999px;background:var(--playBg);color:var(--playFg);padding:9px 14px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0}
-      .sheet-bg{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.64);display:none;align-items:flex-end;justify-content:center;padding:14px}
+      .fname{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .fsize{font-size:12px;color:var(--mut);margin-top:2px;font-variant-numeric:tabular-nums}
+      .dl{height:36px;padding:0 13px;border-radius:999px;background:var(--inv);color:var(--invFg);font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:6px;flex-shrink:0;text-decoration:none;transition:transform 160ms var(--ease)}
+      .dl svg{width:15px;height:15px}
+      .empty{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px 16px;text-align:center;color:var(--mut);font-size:13px;line-height:1.5}
+    
+      .dock{flex-shrink:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:5px;margin:0 0 calc(env(safe-area-inset-bottom) + 10px);border-radius:22px;background:var(--nav);border:1px solid var(--border);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+      .dnav{min-height:52px;border-radius:17px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px;font-weight:600;color:var(--mut);transition:transform 160ms var(--ease),background-color 160ms var(--ease),color 160ms var(--ease);min-width:0}
+      .dnav svg{width:22px;height:22px;stroke-width:1.5}
+      .dnav.active{background:var(--card2);color:var(--txt)}
+    
+      .sheet-bg{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;padding:12px}
       .sheet-bg.open{display:flex}
-      .sheet{width:100%;max-width:420px;background:var(--card);border:1px solid var(--border2);border-radius:26px;padding:20px 18px;display:flex;flex-direction:column;gap:14px}
-      .sheet h3{margin:0;font-size:17px;font-weight:700;letter-spacing:-.02em}
-      .sheet p{margin:0;font-size:13px;color:var(--mut);line-height:1.5}
-      .sheet-steps{display:flex;flex-direction:column;gap:8px;background:var(--card2);border:1px solid var(--border);border-radius:16px;padding:12px 13px;font-size:12.5px;line-height:1.45}
-      .sheet-steps b{color:var(--txt)}
-      .sheet-close{width:100%;border:none;border-radius:999px;background:var(--playBg);color:var(--playFg);padding:11px;font-size:13.5px;font-weight:600;cursor:pointer}
-      /* Disconnected Hardware State */
-      body.is-disconnected .views,body.is-disconnected .dock{display:none}
-      body.is-disconnected .bg-art{opacity:0 !important}
-      .offline-wrap{display:none;flex:1;min-height:0;align-items:center;justify-content:center;padding:6px 0}
-      body.is-disconnected .offline-wrap{display:flex}
-      .off-card{width:100%;max-width:368px;background:var(--card);border:1px solid var(--border);border-radius:28px;padding:26px 22px;display:flex;flex-direction:column;gap:18px}
-      .off-eye{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut)}
-      .off-eye .nd{width:7px;height:7px;border-radius:50%;background:var(--nred);animation:npulse 1.5s infinite}
-      .off-bridge{display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(0,0,0,.32);border:1px solid var(--border);border-radius:18px;padding:13px 14px}
-      body.theme-light .off-bridge{background:rgba(0,0,0,.04)}
-      .off-node{width:38px;height:38px;border-radius:12px;background:var(--card2);border:1px solid var(--border);display:grid;place-items:center;flex-shrink:0}
-      .off-node svg{width:18px;height:18px;stroke:var(--txt);fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
-      .off-mid{flex:1;display:flex;align-items:center;justify-content:center;gap:6px}
-      .off-mid span{width:4px;height:4px;border-radius:50%;background:var(--dim)}
-      .off-x{width:24px;height:24px;border-radius:50%;background:var(--recBg);border:1px solid rgba(215,25,33,.5);color:var(--nred);display:grid;place-items:center}
-      .off-x svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:2.3;stroke-linecap:round}
-      .off-title{margin:0;font-size:22px;font-weight:700;letter-spacing:-.025em;line-height:1.15}
-      .off-msg{margin:7px 0 0;color:var(--mut);font-size:13.5px;line-height:1.5}
-      .off-actions{display:flex;flex-direction:column;gap:8px}
-      .off-btn{width:100%;border:0;border-radius:999px;padding:13px 18px;font-size:14px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:transform .12s ease}
-      .off-btn:active{transform:scale(.98)}
-      .off-btn.pri{background:var(--playBg);color:var(--playFg)}
-      .off-btn.sec{background:var(--card2);color:var(--mut);border:1px solid var(--border);font-family:var(--mono);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase}
-      .off-btn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-      .off-meta{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);text-align:center}
-
+      .sheet{width:100%;max-width:420px;background:var(--card);border:1px solid var(--border2);border-radius:22px;padding:20px 18px;display:flex;flex-direction:column;gap:14px}
+      .sheet h3{margin:0;font-size:17px;font-weight:700}
+      .sheet p{margin:0;font-size:13.5px;color:var(--mut);line-height:1.5}
+      .sheet-steps{display:flex;flex-direction:column;gap:8px;background:var(--card2);border:1px solid var(--border);border-radius:14px;padding:12px 13px;font-size:13px;line-height:1.5}
+    
+      @media (max-width:359px){
+        .apps-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+        .stat-v{font-size:18px}
+        .mode-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+      }
       @media (orientation:landscape) and (max-height:540px){
-        .now-body{flex-direction:row;align-items:center;justify-content:center;gap:22px}
-        .art-card{width:min(36vw,200px)}
-        .apps-grid{grid-template-columns:repeat(6,1fr)}
+        .media{flex-direction:row;justify-content:center;gap:22px}
+        .art{width:min(36vw,200px)}
+        .apps-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+      }
+      @media (prefers-reduced-motion:reduce){
+        *{animation:none !important;transition:none !important}
       }
     </style>
     </head>
-    <body class="look-frosted">
-    <div class="bg-wrap"><div class="bg-art" id="bgArt"></div></div>
+    <body>
     <div class="app">
-      <div class="hdr-bar">
-        <div class="top-pill" id="topPill"><span class="sq-dot off" id="connDot"></span><span id="pcLabel">Connecting…</span></div>
-        <div class="hdr-right">
-          <button class="inst-chip" id="installHdrBtn" onclick="triggerInstall()"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg><span>App</span></button>
-          <div class="deck-tag" id="hdrClock">DECK // OS</div>
+      <header class="hdr">
+        <div class="brand"><span class="conn" id="connDot"></span><span class="wordmark">MyNotch</span></div>
+        <div class="hdr-r">
+          <span class="pill rec" id="recPill" hidden><i class="rdot"></i><span id="recTxt">REC 0:00</span></span>
+          <span class="pill"><span id="batTxt">--%</span><i class="sep"></i><span id="pingTxt">-- ms</span></span>
         </div>
-      </div>
-
-      <div class="offline-wrap" id="offlinePanel">
+      </header>
+    
+      <div class="offline" id="offlinePanel">
         <div class="off-card">
-          <div class="off-eye"><span class="nd"></span><span>DISCONNECTED // LINK OFF</span></div>
-          <div class="off-bridge">
-            <div class="off-node"><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10 18h4"/></svg></div>
-            <div class="off-mid"><span></span><span></span><div class="off-x"><svg viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></div><span></span><span></span></div>
-            <div class="off-node"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg></div>
-          </div>
           <div>
             <h2 class="off-title" id="offTitle">PC Deck is off</h2>
-            <p class="off-msg">Turn PC Deck back on inside the notch on your PC, then tap Reconnect or refresh this page.</p>
+            <p class="off-msg">Turn PC Deck back on inside the notch on your PC, then tap Reconnect.</p>
           </div>
-          <div class="off-actions">
-            <button class="off-btn pri" id="reconnectBtn" onclick="reconnectNow()"><svg viewBox="0 0 24 24"><path d="M23 4v6h-6"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/></svg><span>Reconnect now</span></button>
-            <button class="off-btn sec" onclick="forgetLocalToken()">Forget this PC</button>
-          </div>
+          <button class="btn pri" id="reconnectBtn" onclick="reconnectNow()">Reconnect now</button>
+          <button class="btn" onclick="forgetLocalToken()">Forget this PC</button>
           <div class="off-meta" id="offStat">Waiting for PC Deck on Wi-Fi…</div>
         </div>
       </div>
-
+    
       <main class="views">
-        <section class="view active" id="v-now">
-          <div class="now-body">
-            <div class="art-card">
-              <div class="art-badge" id="artBadge"><span class="eq-bars"><span></span><span></span><span></span></span><span>PLAYING</span></div>
-              <img id="artImg" alt="" />
-              <div class="art-empty" id="artEmpty">
-                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-dasharray="1.5 2.5"/><circle cx="12" cy="12" r="5" stroke-dasharray="1.2 2.2"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>
-                <div style="font-size:15px;font-weight:600;color:var(--txt)">Nothing playing</div>
-                <div style="font-size:12px;color:var(--mut)">Start media on your PC</div>
-              </div>
-            </div>
-            <div class="now-controls">
-              <div class="now-meta">
-                <div class="track-title" id="tTitle">Nothing playing</div>
-                <div class="track-artist" id="tArtist">Start media on your PC</div>
-              </div>
-              <div class="scrub-row">
-                <span id="posTxt">0:00</span>
-                <input type="range" id="seekSlider" min="0" max="1000" value="0" />
-                <span id="durTxt">0:00</span>
-              </div>
-              <div class="transport">
-                <button class="cbtn" aria-label="Previous" onclick="send({type:'media',action:'prev'})"><svg viewBox="0 0 24 24"><path d="M19 20L9 12l10-8v16z"/><line x1="5" y1="19" x2="5" y2="5"/></svg></button>
-                <button class="cbtn play" id="playBtn" aria-label="Play or pause" onclick="send({type:'media',action:'play_pause'})"><svg viewBox="0 0 24 24"><polygon points="7,4 20,12 7,20"/></svg></button>
-                <button class="cbtn" aria-label="Next" onclick="send({type:'media',action:'next'})"><svg viewBox="0 0 24 24"><path d="M5 4l10 8-10 8V4z"/><line x1="19" y1="5" x2="19" y2="19"/></svg></button>
-              </div>
-              <div class="vol-row">
-                <button class="cbtn sm" id="muteBtn" aria-label="Mute" onclick="send({type:'mute'})"><svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg></button>
-                <input type="range" id="volSlider" min="0" max="100" value="50" />
-                <span id="volVal" style="width:30px;text-align:right">50</span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section class="view" id="v-pad">
-          <div class="pad-stage" id="touchPad">
+        <section class="view active" id="v-remote">
+          <div class="sec"><h1 id="pcHdr">Desk PC</h1><span class="meta">Remote</span></div>
+          <div class="pad" id="touchPad">
             <canvas id="padDots"></canvas>
-            <div id="padHint">Tap · Click<br/>2-Finger Scroll · Right-Click<br/>Double-Tap Hold · Drag</div>
+            <div id="padHint">Trackpad<small>Drag to move · tap to click<br/>two fingers to scroll or right-click</small></div>
+          </div>
+          <div class="row3">
+            <button class="btn" onclick="send({type:'mouse_click',button:'left'})">Left click</button>
+            <button class="btn" onclick="send({type:'mouse_click',button:'right'})">Right click</button>
+            <button class="btn icon" id="kbdToggleBtn" aria-label="Keyboard" onclick="toggleKbd()"><svg viewBox="0 0 24 24" width="20" height="20"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="6" y1="9" x2="6" y2="9"/><line x1="10" y1="9" x2="10" y2="9"/><line x1="14" y1="9" x2="14" y2="9"/><line x1="18" y1="9" x2="18" y2="9"/><line x1="7" y1="15" x2="17" y2="15"/></svg></button>
           </div>
           <div class="kbd-drawer" id="kbdDrawer">
             <div class="kbd-row">
@@ -2894,15 +2853,92 @@ public sealed class PcDeckService : IDisposable
               <button class="kkey" onclick="send({type:'macro',name:'work_undo'})">Undo</button>
             </div>
           </div>
-          <div class="pad-btns">
-            <button class="pbtn" onclick="send({type:'mouse_click',button:'left'})">Left click</button>
-            <button class="pbtn" onclick="send({type:'mouse_click',button:'right'})">Right click</button>
-            <button class="pbtn kbd" id="kbdToggleBtn" aria-label="Keyboard" onclick="toggleKbd()"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="6" y1="9" x2="6" y2="9"/><line x1="10" y1="9" x2="10" y2="9"/><line x1="14" y1="9" x2="14" y2="9"/><line x1="18" y1="9" x2="18" y2="9"/><line x1="7" y1="15" x2="17" y2="15"/></svg></button>
+    
+          <div class="lbl">Quick actions</div>
+          <div class="tiles">
+            <button class="tile" onclick="send({type:'power',action:'lock'})"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Lock</span></button>
+            <button class="tile" onclick="send({type:'power',action:'sleep'})"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span>Sleep</span></button>
+            <button class="tile" onclick="send({type:'macro',name:'screenshot'})"><svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span>Screenshot</span></button>
+            <div class="tile-bri">
+              <div class="tile-top"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span>Brightness</span><b id="briVal">50%</b></div>
+              <div class="rng"><input type="range" id="briSlider" min="0" max="100" value="50" aria-label="PC brightness" /></div>
+            </div>
+          </div>
+    
+          <div class="lbl">System</div>
+          <div class="stats3">
+            <div class="stat"><div class="stat-k">CPU</div><div class="stat-v" id="pCpu">0%</div><div class="bars" id="pCpuDots"></div></div>
+            <div class="stat"><div class="stat-k">RAM</div><div class="stat-v" id="pRam">0%</div><div class="bars" id="pRamDots"></div></div>
+            <div class="stat"><div class="stat-k">Power<i class="chg-dot" id="pBatChg"></i></div><div class="stat-v" id="pBat">100%</div><div class="bars" id="pBatDots"></div></div>
+          </div>
+          <div class="net">
+            <div><span>Down</span><b id="pNetDown">0.0 Mbps</b></div>
+            <div><span>Up</span><b id="pNetUp">0.0 Mbps</b></div>
+          </div>
+    
+          <div class="lbl">Modes</div>
+          <div class="seg" id="modeSeg">
+            <button class="active" data-m="game">Game</button>
+            <button data-m="present">Present</button>
+            <button data-m="movie">Movie</button>
+            <button data-m="work">Work</button>
+          </div>
+          <div id="modeBody"></div>
+    
+          <div class="lbl">Power</div>
+          <div class="pwr2">
+            <button class="pwr danger" onclick="armPower(this,'restart')"><svg viewBox="0 0 24 24"><path d="M23 4v6h-6"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/></svg><span class="pwr-lbl">Restart</span></button>
+            <button class="pwr danger" onclick="armPower(this,'shutdown')"><svg viewBox="0 0 24 24"><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg><span class="pwr-lbl">Shut down</span></button>
+          </div>
+    
+          <div class="lbl">Appearance</div>
+          <div class="seg" id="lookSeg">
+            <button data-l="dark">Dark</button>
+            <button data-l="auto">Auto</button>
+            <button data-l="light">Light</button>
+          </div>
+          <div class="inst" id="installPcCard">
+            <div><div class="inst-t">Install as phone app</div><div class="inst-s">Opens full-screen from your Home Screen</div></div>
+            <button class="btn sm" onclick="triggerInstall()">Install</button>
+          </div>
+          <button class="btn ghost" onclick="forgetLocalToken()">Unpair this phone</button>
+        </section>
+    
+        <section class="view" id="v-media">
+          <div class="media">
+            <div class="art">
+              <div class="art-badge" id="artBadge"><i class="live-dot"></i><span>Playing</span></div>
+              <img id="artImg" alt="" />
+              <div class="art-empty" id="artEmpty">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-dasharray="1.5 2.5"/><circle cx="12" cy="12" r="5" stroke-dasharray="1.2 2.2"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>
+                <b>Nothing playing</b>
+                <span>Start media on your PC</span>
+              </div>
+            </div>
+            <div class="np">
+              <div class="track-title" id="tTitle">Nothing playing</div>
+              <div class="track-artist" id="tArtist">Start media on your PC</div>
+            </div>
+            <div class="scrub">
+              <span id="posTxt">0:00</span>
+              <div class="rng"><input type="range" id="seekSlider" min="0" max="1000" value="0" aria-label="Seek" /></div>
+              <span id="durTxt">0:00</span>
+            </div>
+            <div class="transport">
+              <button class="pill-btn" aria-label="Previous" onclick="send({type:'media',action:'prev'})"><svg viewBox="0 0 24 24"><path d="M19 20L9 12l10-8v16z"/><line x1="5" y1="19" x2="5" y2="5"/></svg></button>
+              <button class="pill-btn play" id="playBtn" aria-label="Play or pause" onclick="send({type:'media',action:'play_pause'})"><svg viewBox="0 0 24 24"><polygon points="7,4 20,12 7,20"/></svg></button>
+              <button class="pill-btn" aria-label="Next" onclick="send({type:'media',action:'next'})"><svg viewBox="0 0 24 24"><path d="M5 4l10 8-10 8V4z"/><line x1="19" y1="5" x2="19" y2="19"/></svg></button>
+            </div>
+            <div class="vol">
+              <button class="pill-btn sm" id="muteBtn" aria-label="Mute" onclick="send({type:'mute'})"><svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg></button>
+              <div class="rng"><input type="range" id="volSlider" min="0" max="100" value="50" aria-label="Volume" /></div>
+              <span class="vol-val" id="volVal">50</span>
+            </div>
           </div>
         </section>
-
+    
         <section class="view" id="v-apps">
-          <div class="sec-hdr"><h2>Apps</h2><span class="sec-code" id="appsStatus">PINNED // LAUNCH</span></div>
+          <div class="sec"><h1>Apps</h1><span class="meta" id="appsStatus">Pinned · Launch</span></div>
           <form class="bsearch" id="browserSearchForm" autocomplete="off">
             <svg class="bsearch-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.65" y1="16.65" x2="21" y2="21"/></svg>
             <input id="browserSearchInput" type="search" enterkeyhint="search" placeholder="Search or URL…" />
@@ -2910,135 +2946,82 @@ public sealed class PcDeckService : IDisposable
           </form>
           <div class="apps-grid" id="appsGrid"></div>
         </section>
-
-        <section class="view" id="v-modes">
-          <div class="seg" id="modeSeg">
-            <button class="active" data-m="game">Game</button>
-            <button data-m="present">Present</button>
-            <button data-m="movie">Movie</button>
-            <button data-m="work">Work</button>
-          </div>
-          <div class="mode-body" id="modeBody"></div>
-        </section>
-
+    
         <section class="view" id="v-files">
-          <div class="files-scroll">
-            <div class="sec-hdr"><h2>File Shelf</h2><span class="sec-code" id="shelfCountTag">0 FILES</span></div>
-            <div class="shelf-card">
-              <div class="shelf-top">
-                <div>
-                  <div class="shelf-title">Send from phone to PC</div>
-                  <div class="shelf-sub">Drops straight into Notch Shelf &amp; Downloads\MyNotch Phone</div>
-                </div>
-              </div>
-              <input type="file" id="shelfFileIn" multiple style="display:none" />
-              <button class="upload-btn" id="shelfUploadBtn" onclick="document.getElementById('shelfFileIn').click()">
-                <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                <span>Choose files to send to PC</span>
-              </button>
-              <div class="up-prog" id="upProg">
-                <div class="up-bar-bg"><div class="up-bar" id="upBar"></div></div>
-                <div class="up-stat"><span id="upName">Uploading…</span><span id="upPct">0%</span></div>
-              </div>
+          <div class="sec"><h1>Files</h1><span class="meta" id="shelfCountTag">0 files</span></div>
+          <div class="card send" id="sendCard">
+            <div class="card-hd">
+              <div><div class="ttl">Send to PC</div><div class="sub">Lands in the Notch Shelf and Downloads\MyNotch Phone</div></div>
             </div>
-            <div class="shelf-card">
-              <div class="shelf-title">Text to PC clipboard</div>
-              <textarea class="shelf-txt" id="shelfTxt" placeholder="Paste a link or note to copy onto your PC clipboard…"></textarea>
-              <button class="shelf-btn" id="shelfTxtBtn" onclick="sendShelfText()">Send text to PC</button>
-            </div>
-            <div class="shelf-card" id="clipCard" style="display:none">
-              <div class="shelf-top">
-                <div>
-                  <div class="shelf-title">PC clipboard</div>
-                  <div class="shelf-sub">Copy it onto this phone</div>
-                </div>
-                <button class="shelf-btn sm" id="clipCopyBtn" onclick="copyShelfClip()">Copy to phone</button>
-              </div>
-              <div class="clip-txt" id="clipTxt"></div>
-            </div>
-
-            <div class="sub-lbl">On your PC Shelf</div>
-            <div class="flist" id="shelfList">
-              <div class="fempty">Drop any file onto the Notch Shelf on your PC and it will appear here instantly for 1-tap download.</div>
+            <input type="file" id="shelfFileIn" multiple hidden />
+            <button class="drop" id="shelfUploadBtn" onclick="document.getElementById('shelfFileIn').click()">
+              <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span id="dropTxt">Tap to choose files, or drop them here</span>
+            </button>
+            <div class="prog" id="upProg">
+              <div class="bar-bg"><div class="bar" id="upBar"></div></div>
+              <div class="prog-st"><span id="upName">Sending…</span><span id="upPct">0%</span></div>
             </div>
           </div>
-        </section>
-
-        <section class="view" id="v-pc">
-          <div class="pc-scroll">
-            <div class="sec-hdr"><h2 id="pcHdr">Desk PC</h2><span class="sec-code">TELEMETRY</span></div>
-            <div class="stats-3">
-              <div class="stat-tile"><div class="stat-k"><span>CPU</span></div><div class="stat-v" id="pCpu">0%</div><div class="stat-dots" id="pCpuDots"></div></div>
-              <div class="stat-tile"><div class="stat-k"><span>RAM</span></div><div class="stat-v" id="pRam">0%</div><div class="stat-dots" id="pRamDots"></div></div>
-              <div class="stat-tile"><div class="stat-k"><span>PWR</span><span class="chg-dot" id="pBatChg"></span></div><div class="stat-v" id="pBat">100%</div><div class="stat-dots" id="pBatDots"></div></div>
+          <div class="card">
+            <div class="card-hd"><div><div class="ttl">Text to PC clipboard</div><div class="sub">Copies onto your PC clipboard</div></div></div>
+            <textarea class="txt" id="shelfTxt" placeholder="Paste a link or note…"></textarea>
+            <button class="btn" id="shelfTxtBtn" onclick="sendShelfText()">Send text to PC</button>
+          </div>
+          <div class="card" id="clipCard" style="display:none">
+            <div class="card-hd">
+              <div><div class="ttl">PC clipboard</div><div class="sub">Copy it onto this phone</div></div>
+              <button class="btn sm" id="clipCopyBtn" onclick="copyShelfClip()">Copy to phone</button>
             </div>
-            <div class="net-bar">
-              <div class="net-pill"><span>DOWN</span><b id="pNetDown">0.0 Mbps</b></div>
-              <div class="net-pill"><span>UP</span><b id="pNetUp">0.0 Mbps</b></div>
-            </div>
-            <div class="sub-lbl">Power Controls</div>
-            <div class="pwr-2x2">
-              <button class="pwr-card" onclick="send({type:'power',action:'lock'})"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span class="pwr-lbl">Lock</span></button>
-              <button class="pwr-card" onclick="send({type:'power',action:'sleep'})"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span class="pwr-lbl">Sleep</span></button>
-              <button class="pwr-card danger" onclick="armPower(this,'restart')"><svg viewBox="0 0 24 24"><path d="M23 4v6h-6"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/></svg><span class="pwr-lbl">Restart</span></button>
-              <button class="pwr-card danger" onclick="armPower(this,'shutdown')"><svg viewBox="0 0 24 24"><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg><span class="pwr-lbl">Shut down</span></button>
-            </div>
-            <div class="sub-lbl">Surface Theme</div>
-            <div class="seg" id="lookSeg">
-              <button data-l="frosted">Frosted</button>
-              <button data-l="auto">Auto</button>
-              <button data-l="dark">Dark</button>
-              <button data-l="light">Light</button>
-            </div>
-            <div class="install-card" id="installPcCard">
-              <div>
-                <div style="font-size:13.5px;font-weight:700">Install as Phone App</div>
-                <div style="font-size:11.5px;color:var(--mut);margin-top:2px">Opens full-screen from your Home Screen like a native app</div>
-              </div>
-              <button class="install-btn" onclick="triggerInstall()">Install</button>
-            </div>
-            <button class="forget-btn" onclick="forgetLocalToken()">Unpair this phone</button>
+            <div class="clip" id="clipTxt"></div>
+          </div>
+    
+          <div class="lbl">On your PC Shelf</div>
+          <div class="flist" id="shelfList">
+            <div class="empty">Drop any file onto the Notch Shelf on your PC and it will appear here instantly for 1-tap download.</div>
           </div>
         </section>
       </main>
-
+    
       <nav class="dock">
-        <button class="dnav active" data-v="now"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Now</button>
-        <button class="dnav" data-v="pad"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 15h18"/></svg>Pad</button>
+        <button class="dnav active" data-v="remote"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="4"/><line x1="7" y1="12" x2="7" y2="12"/><line x1="11" y1="12" x2="11" y2="12"/><line x1="15" y1="12" x2="15" y2="12"/></svg>Remote</button>
+        <button class="dnav" data-v="media"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Media</button>
         <button class="dnav" data-v="apps"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Apps</button>
-        <button class="dnav" data-v="modes"><svg viewBox="0 0 24 24"><path d="M21 4H14M10 4H3M21 12H12M8 12H3M21 20H16M12 20H3M14 2v4M8 10v4M16 18v4"/></svg>Modes</button>
         <button class="dnav" data-v="files"><svg viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>Files</button>
-        <button class="dnav" data-v="pc"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>PC</button>
       </nav>
     </div>
-
+    
     <div class="sheet-bg" id="installSheet" onclick="if(event.target===this)closeInstallSheet()">
       <div class="sheet">
         <h3>Install MyNotch on your phone</h3>
         <p>Add PC Deck to your Home Screen so it launches full-screen with its own icon and no browser address bar.</p>
         <div class="sheet-steps" id="installSteps"></div>
-        <button class="sheet-close" onclick="closeInstallSheet()">Got it</button>
+        <button class="btn pri" onclick="closeInstallSheet()">Got it</button>
       </div>
     </div>
-
+    
     <script>
     const TOKEN = "{{token}}";
+    const TQ = TOKEN ? ('?t=' + encodeURIComponent(TOKEN)) : '';
     if (TOKEN) {
       localStorage.setItem('np_deck_tok', TOKEN);
       try { if (location.search.includes('t=')) history.replaceState(null, '', '/'); } catch {}
     }
     let ws, retryTimer = null, lastArtVer = -1, activeMode = 'game', slideSec = 0, slideTimer = null, recSec = 0, recTimer = null;
     let micMutedState = false, recState = false, pcNameStr = 'Desk PC', lastAppsSig = '', lastShelfSig = '', lastModeKey = '', deferredInstallPrompt = null;
-    let volCooldownUntil = 0, seekCooldownUntil = 0;
-
+    let volCooldownUntil = 0, seekCooldownUntil = 0, briSendAt = 0, uploading = false;
+    
     const SVG_PLAY = '<svg viewBox="0 0 24 24"><polygon points="7,4 20,12 7,20"/></svg>';
     const SVG_PAUSE = '<svg viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
     const SVG_VOL = '<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>';
     const SVG_MUTE = '<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>';
     function ico(d){ return `<svg viewBox="0 0 24 24">${d}</svg>`; }
-
+    
     function fmtTime(s){ s=Number(s); if(!Number.isFinite(s)||s<0)s=0; s=Math.floor(s); const h=Math.floor(s/3600); const m=Math.floor((s%3600)/60); const sec=s%60; return h>0 ? h+':'+String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0') : m+':'+String(sec).padStart(2,'0'); }
-    function setRangeFill(el, pct){ el.style.setProperty('--pct', Math.max(0, Math.min(100, pct)).toFixed(1) + '%'); }
+    function setRangeFill(el, pct){
+      const wrap = el.closest('.rng') || el;
+      wrap.style.setProperty('--pct', Math.max(0, Math.min(100, pct)).toFixed(1) + '%');
+    }
     function renderDotGauge(id, pct, hot){
       const el = document.getElementById(id);
       if(!el) return;
@@ -3047,32 +3030,32 @@ public sealed class PcDeckService : IDisposable
       el.classList.toggle('hot', !!hot);
       [...el.children].forEach((c, idx) => c.classList.toggle('on', idx < lit));
     }
-    function updateClock(){
-      const d = new Date();
-      const t = String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
-      const hc = document.getElementById('hdrClock');
-      if(hc) hc.textContent = t + ' // DECK';
-    }
-    updateClock();
-    setInterval(updateClock, 15000);
     renderDotGauge('pCpuDots', 0, false); renderDotGauge('pRamDots', 0, false); renderDotGauge('pBatDots', 100, false);
-
+    
     function applyLook(mode){
       localStorage.setItem('np_deck_look', mode);
-      document.body.classList.remove('look-frosted','look-dark','theme-light');
       const sysLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
-      if(mode==='light' || (mode==='auto' && sysLight)) document.body.classList.add('theme-light');
-      else if(mode==='frosted') document.body.classList.add('look-frosted');
-      else document.body.classList.add('look-dark');
-      document.querySelectorAll('#lookSeg button').forEach(b=>b.classList.toggle('active', b.dataset.l===mode));
+      document.body.classList.toggle('theme-light', mode === 'light' || (mode === 'auto' && sysLight));
+      document.querySelectorAll('#lookSeg button').forEach(b => b.classList.toggle('active', b.dataset.l === mode));
     }
-    document.querySelectorAll('#lookSeg button').forEach(b=>b.onclick=()=>applyLook(b.dataset.l));
-    applyLook(localStorage.getItem('np_deck_look')||'dark');
-
+    document.querySelectorAll('#lookSeg button').forEach(b => b.onclick = () => applyLook(b.dataset.l));
+    {
+      const savedLook = localStorage.getItem('np_deck_look');
+      applyLook(savedLook === 'auto' || savedLook === 'light' ? savedLook : 'dark');
+      if (window.matchMedia) {
+        const lightQuery = window.matchMedia('(prefers-color-scheme: light)');
+        if (lightQuery.addEventListener) lightQuery.addEventListener('change', () => { if (localStorage.getItem('np_deck_look') === 'auto') applyLook('auto'); });
+      }
+    }
+    
+    function setConn(state){
+      const d = document.getElementById('connDot');
+      d.classList.toggle('live', state === 'live');
+      d.classList.toggle('off', state === 'off');
+    }
     function showDisconnectedState(){
       document.body.classList.add('is-disconnected');
-      document.getElementById('connDot').classList.add('off');
-      document.getElementById('pcLabel').textContent = 'Disconnected';
+      setConn('off');
       const ot = document.getElementById('offTitle');
       if(ot) ot.textContent = pcNameStr && pcNameStr !== 'Desk PC' ? (pcNameStr + ' is off') : 'PC Deck is off';
       const st = document.getElementById('offStat');
@@ -3089,15 +3072,15 @@ public sealed class PcDeckService : IDisposable
         try{ if(ws.readyState === 0 || ws.readyState === 1){ if(!manual) return; ws.onclose = null; ws.close(); } }catch{}
       }
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-      const qs = TOKEN ? ('?t=' + encodeURIComponent(TOKEN)) : '';
-      ws = new WebSocket(`${proto}://${location.host}/ws${qs}`);
+      ws = new WebSocket(`${proto}://${location.host}/ws${TQ}`);
       ws.onopen = () => {
         document.body.classList.remove('is-disconnected');
-        document.getElementById('connDot').classList.remove('off');
+        setConn('live');
         updateTopPill();
       };
       ws.onclose = () => {
-        fetch('/auth-check' + qs).then(r => {
+        setConn('wait');
+        fetch('/auth-check' + TQ).then(r => {
           if (r.status === 403) {
             localStorage.removeItem('np_deck_tok');
             fetch('/logout', { method: 'POST' }).finally(() => location.replace('/'));
@@ -3113,24 +3096,31 @@ public sealed class PcDeckService : IDisposable
       ws.onmessage = (e) => { try { applyTelemetry(JSON.parse(e.data)); } catch {} };
     }
     function send(obj){ if(ws && ws.readyState===1) ws.send(JSON.stringify(obj)); }
-
-    function updateTopPill(){
-      const p = document.getElementById('topPill');
-      const l = document.getElementById('pcLabel');
-      if(recState){
-        p.classList.add('rec');
-        l.textContent = 'REC ' + fmtTime(recSec);
-      } else {
-        p.classList.remove('rec');
-        l.textContent = pcNameStr;
+    
+    let pingTimer = null;
+    async function pingPc(){
+      const t0 = performance.now();
+      try{
+        await fetch('/auth-check' + TQ, { cache: 'no-store' });
+        document.getElementById('pingTxt').textContent = Math.round(performance.now() - t0) + ' ms';
+      }catch{
+        document.getElementById('pingTxt').textContent = '-- ms';
       }
     }
-
+    pingTimer = setInterval(() => { if(!document.hidden && ws && ws.readyState === 1) pingPc(); }, 4000);
+    
+    function updateTopPill(){
+      const rp = document.getElementById('recPill');
+      rp.hidden = !recState;
+      document.getElementById('recTxt').textContent = 'REC ' + fmtTime(recSec);
+    }
+    
     function applyTelemetry(d){
       if(d.type!=='telemetry') return;
       pcNameStr = d.pcName || 'Desk PC';
       document.getElementById('pcHdr').textContent = pcNameStr;
-
+      document.getElementById('batTxt').textContent = d.battery + '%' + (d.charging ? ' CHG' : '');
+    
       document.getElementById('pCpu').textContent = d.cpu + '%';
       renderDotGauge('pCpuDots', d.cpu, d.cpu >= 75);
       document.getElementById('pRam').textContent = d.ram + '%';
@@ -3142,7 +3132,7 @@ public sealed class PcDeckService : IDisposable
       const nd = document.getElementById('pNetDown'), nu = document.getElementById('pNetUp');
       if(nd && typeof d.netDownMbps === 'number') nd.textContent = d.netDownMbps.toFixed(1) + ' Mbps';
       if(nu && typeof d.netUpMbps === 'number') nu.textContent = d.netUpMbps.toFixed(1) + ' Mbps';
-
+    
       const now = performance.now();
       const vs = document.getElementById('volSlider');
       if(!vs.dataset.dragging && now > volCooldownUntil){
@@ -3151,7 +3141,7 @@ public sealed class PcDeckService : IDisposable
         document.getElementById('volVal').textContent = d.volume;
       }
       document.getElementById('muteBtn').innerHTML = d.muted ? SVG_MUTE : SVG_VOL;
-
+    
       const prevMic = micMutedState, prevRec = recState;
       micMutedState = !!d.micMuted;
       recState = !!d.isRecording;
@@ -3163,7 +3153,7 @@ public sealed class PcDeckService : IDisposable
       }
       updateTopPill();
       if(activeMode==='game' && (prevMic!==micMutedState || prevRec!==recState)) renderMode(true);
-
+    
       if(d.media){
         document.getElementById('tTitle').textContent = d.media.title || 'Nothing playing';
         document.getElementById('tArtist').textContent = d.media.artist || 'Start media on your PC';
@@ -3183,50 +3173,45 @@ public sealed class PcDeckService : IDisposable
         }
         const img = document.getElementById('artImg');
         const empty = document.getElementById('artEmpty');
-        const bgArt = document.getElementById('bgArt');
         if(d.media.hasArt){
           if(d.media.artVer !== lastArtVer){
             lastArtVer = d.media.artVer;
-            const artUrl = TOKEN ? `/art?t=${encodeURIComponent(TOKEN)}&v=${lastArtVer}` : `/art?v=${lastArtVer}`;
-            img.src = artUrl;
-            bgArt.style.backgroundImage = `url("${artUrl}")`;
-            bgArt.classList.add('ready');
+            img.src = TOKEN ? `/art?t=${encodeURIComponent(TOKEN)}&v=${lastArtVer}` : `/art?v=${lastArtVer}`;
           }
           img.style.display = 'block';
           empty.style.display = 'none';
         } else {
           img.style.display = 'none';
           empty.style.display = 'flex';
-          bgArt.classList.remove('ready');
         }
       }
       if(Array.isArray(d.apps)) renderApps(d.apps);
       if(Array.isArray(d.shelfFiles)) renderShelfFiles(d.shelfFiles);
     }
-
+    
     function fmtBytes(b){
       if(!b || b < 1024) return (b||0) + ' B';
       if(b < 1024*1024) return Math.max(1, Math.round(b/1024)) + ' KB';
       if(b < 1024*1024*1024) return (b/(1024*1024)).toFixed(1) + ' MB';
       return (b/(1024*1024*1024)).toFixed(2) + ' GB';
     }
-
+    
     function renderShelfFiles(files){
       const sig = files.map(f=>`${f.id}|${f.name}|${f.sizeBytes}`).join(';');
       if(sig === lastShelfSig) return;
       lastShelfSig = sig;
       const tag = document.getElementById('shelfCountTag');
-      if(tag) tag.textContent = files.length === 1 ? '1 FILE' : `${files.length} FILES`;
+      if(tag) tag.textContent = files.length === 1 ? '1 file' : `${files.length} files`;
       const list = document.getElementById('shelfList');
       if(!list) return;
       if(!files.length){
-        list.innerHTML = '<div class="fempty">Drop any file onto the Notch Shelf on your PC and it will appear here instantly for 1-tap download.</div>';
+        list.innerHTML = '<div class="empty">Drop any file onto the Notch Shelf on your PC and it will appear here instantly for 1-tap download.</div>';
         return;
       }
       const frag = document.createDocumentFragment();
       for(const f of files){
         const row = document.createElement('div');
-        row.className = 'fitem';
+        row.className = 'frow';
         const ext = document.createElement('div');
         ext.className = 'fext';
         ext.textContent = (f.ext || 'FILE').slice(0,4);
@@ -3241,10 +3226,10 @@ public sealed class PcDeckService : IDisposable
         meta.appendChild(nm);
         meta.appendChild(sz);
         const dl = document.createElement('a');
-        dl.className = 'fdl';
+        dl.className = 'dl';
         dl.href = shelfUrl('/shelf/download/' + encodeURIComponent(f.id));
         dl.setAttribute('download', f.name || 'file');
-        dl.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg><span>Save</span>';
+        dl.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg><span>Get</span>';
         row.appendChild(ext);
         row.appendChild(meta);
         row.appendChild(dl);
@@ -3252,34 +3237,39 @@ public sealed class PcDeckService : IDisposable
       }
       list.replaceChildren(frag);
     }
-
+    
+    function setUploadStatus(state, nameText, pctText){
+      const prog = document.getElementById('upProg');
+      prog.classList.add('show');
+      prog.classList.toggle('ok', state === 'ok');
+      prog.classList.toggle('err', state === 'err');
+      document.getElementById('upName').textContent = nameText;
+      document.getElementById('upPct').textContent = pctText;
+    }
     async function uploadShelfFiles(fileList){
       const files = Array.from(fileList || []);
-      if(!files.length) return;
-      const prog = document.getElementById('upProg');
+      if(!files.length || uploading) return;
+      uploading = true;
       const bar = document.getElementById('upBar');
-      const nameEl = document.getElementById('upName');
-      const pctEl = document.getElementById('upPct');
       const btn = document.getElementById('shelfUploadBtn');
+      const dropTxt = document.getElementById('dropTxt');
       btn.disabled = true;
-      prog.classList.add('show');
+      dropTxt.textContent = 'Sending…';
       let sent = 0;
       for(let i = 0; i < files.length; i++){
         const file = files[i];
-        nameEl.textContent = files.length > 1 ? `(${i+1}/${files.length}) ${file.name}` : file.name;
-        pctEl.textContent = '0%';
+        const label = files.length > 1 ? `(${i+1}/${files.length}) ${file.name}` : file.name;
         bar.style.width = '0%';
+        setUploadStatus('', 'Sending ' + label, '0%');
         const ok = await new Promise(resolve => {
           const xhr = new XMLHttpRequest();
-          const url = TOKEN
-            ? `/shelf/upload?name=${encodeURIComponent(file.name)}&t=${encodeURIComponent(TOKEN)}`
-            : `/shelf/upload?name=${encodeURIComponent(file.name)}`;
+          const url = `/shelf/upload?name=${encodeURIComponent(file.name)}` + (TOKEN ? `&t=${encodeURIComponent(TOKEN)}` : '');
           xhr.open('POST', url, true);
           xhr.upload.onprogress = ev => {
             if(ev.lengthComputable){
               const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
               bar.style.width = pct + '%';
-              pctEl.textContent = pct + '%';
+              document.getElementById('upPct').textContent = pct + '%';
             }
           };
           xhr.onload = () => resolve(xhr.status >= 200 && xhr.status < 300);
@@ -3289,15 +3279,27 @@ public sealed class PcDeckService : IDisposable
         if(ok) sent++;
       }
       bar.style.width = '100%';
-      pctEl.textContent = sent === files.length ? 'Done' : `${sent}/${files.length}`;
-      nameEl.textContent = sent > 0 ? `Sent ${sent} file${sent===1?'':'s'} to PC Shelf` : 'Upload failed — check Wi-Fi';
+      const allOk = sent === files.length;
+      setUploadStatus(
+        allOk ? 'ok' : 'err',
+        sent > 0 ? `Sent ${sent} file${sent === 1 ? '' : 's'} to PC Shelf` : 'Upload failed — check Wi-Fi',
+        allOk ? 'Done' : `${sent}/${files.length}`);
+      uploading = false;
       btn.disabled = false;
+      dropTxt.textContent = 'Tap to choose files, or drop them here';
       document.getElementById('shelfFileIn').value = '';
-      setTimeout(() => { if(!btn.disabled) prog.classList.remove('show'); }, 3200);
+      setTimeout(() => { if(!uploading) document.getElementById('upProg').classList.remove('show', 'ok', 'err'); }, 4000);
     }
-
     document.getElementById('shelfFileIn').addEventListener('change', e => uploadShelfFiles(e.target.files));
-
+    
+    const sendCard = document.getElementById('sendCard');
+    sendCard.addEventListener('dragenter', e => { e.preventDefault(); sendCard.classList.add('over'); });
+    sendCard.addEventListener('dragover', e => { e.preventDefault(); });
+    sendCard.addEventListener('dragleave', e => { if(!sendCard.contains(e.relatedTarget)) sendCard.classList.remove('over'); });
+    sendCard.addEventListener('drop', e => { e.preventDefault(); sendCard.classList.remove('over'); uploadShelfFiles(e.dataTransfer ? e.dataTransfer.files : null); });
+    window.addEventListener('dragover', e => e.preventDefault());
+    window.addEventListener('drop', e => e.preventDefault());
+    
     function shelfUrl(p){ return TOKEN ? p + (p.indexOf('?') >= 0 ? '&' : '?') + 't=' + encodeURIComponent(TOKEN) : p; }
     function copyText(txt){
       if(navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(txt);
@@ -3316,7 +3318,7 @@ public sealed class PcDeckService : IDisposable
         const d = await r.json();
         const clip = d.clipboard || '';
         document.getElementById('clipTxt').textContent = clip;
-        document.getElementById('clipCard').style.display = clip.trim() ? 'block' : 'none';
+        document.getElementById('clipCard').style.display = clip.trim() ? 'flex' : 'none';
       }catch{}
     }
     async function copyShelfClip(){
@@ -3345,21 +3347,16 @@ public sealed class PcDeckService : IDisposable
       }
       setTimeout(() => { btn.textContent = 'Send text to PC'; }, 1800);
     }
-
+    
     function isStandalonePwa(){
       return window.matchMedia('(display-mode: standalone)').matches ||
              window.matchMedia('(display-mode: fullscreen)').matches ||
              window.navigator.standalone === true;
     }
-
     function updateInstallUi(){
-      const hide = isStandalonePwa();
-      const hdr = document.getElementById('installHdrBtn');
       const card = document.getElementById('installPcCard');
-      if(hdr) hdr.classList.toggle('hidden', hide);
-      if(card) card.classList.toggle('hidden', hide);
+      if(card) card.classList.toggle('hidden', isStandalonePwa());
     }
-
     window.addEventListener('beforeinstallprompt', e => {
       e.preventDefault();
       deferredInstallPrompt = e;
@@ -3369,7 +3366,6 @@ public sealed class PcDeckService : IDisposable
       deferredInstallPrompt = null;
       updateInstallUi();
     });
-
     async function triggerInstall(){
       if(deferredInstallPrompt){
         deferredInstallPrompt.prompt();
@@ -3389,7 +3385,7 @@ public sealed class PcDeckService : IDisposable
     }
     function closeInstallSheet(){ document.getElementById('installSheet').classList.remove('open'); }
     updateInstallUi();
-
+    
     function renderApps(apps){
       const sig = apps.map(a=>`${a.key}|${a.name}|${a.hasIcon?1:0}|${a.pinned?1:0}`).join(';');
       const g = document.getElementById('appsGrid');
@@ -3398,7 +3394,8 @@ public sealed class PcDeckService : IDisposable
       lastAppsSig = sig;
       if(apps.length === 0){
         const empty = document.createElement('div');
-        empty.className = 'fempty';
+        empty.className = 'empty';
+        empty.style.gridColumn = '1 / -1';
         empty.textContent = 'No pinned or running apps yet — pin apps in Launcher or open an app on your PC';
         g.replaceChildren(empty);
         return;
@@ -3447,7 +3444,7 @@ public sealed class PcDeckService : IDisposable
     let selectedBrowserKey = '';
     let selectedBrowserName = '';
     let appsStatusTimer = 0;
-
+    
     function isBrowserApp(name, key){
       return BROWSER_RE.test(String(name || '')) || BROWSER_RE.test(String(key || ''));
     }
@@ -3465,9 +3462,9 @@ public sealed class PcDeckService : IDisposable
       if(!el) return;
       el.textContent = msg;
       clearTimeout(appsStatusTimer);
-      appsStatusTimer = setTimeout(() => { el.textContent = 'PINNED // LAUNCH'; }, 1600);
+      appsStatusTimer = setTimeout(() => { el.textContent = 'Pinned · Launch'; }, 1600);
     }
-
+    
     document.getElementById('appsGrid').addEventListener('click', (e)=>{
       const tile = e.target.closest('.app-tile');
       if(!tile || !tile.dataset.key) return;
@@ -3476,10 +3473,10 @@ public sealed class PcDeckService : IDisposable
       send({type:'launch_app', key: appKey});
       if(isBrowserApp(appName, appKey)){
         setBrowserTarget(appKey, appName);
-        flashAppsStatus(appName.toUpperCase() + ' // READY');
+        flashAppsStatus(appName + ' ready');
       }
     });
-
+    
     document.getElementById('browserSearchForm').addEventListener('submit', (e)=>{
       e.preventDefault();
       const inp = document.getElementById('browserSearchInput');
@@ -3488,18 +3485,22 @@ public sealed class PcDeckService : IDisposable
       send({type:'browser_search', query: q, browserKey: selectedBrowserKey});
       inp.value = '';
       inp.blur();
-      flashAppsStatus((selectedBrowserName || 'WEB').toUpperCase() + ' // SENT');
+      flashAppsStatus((selectedBrowserName || 'Web') + ' · sent');
     });
-
+    
     document.querySelectorAll('.dnav').forEach(b=>b.onclick=()=>{
       document.querySelectorAll('.dnav').forEach(x=>x.classList.remove('active'));
       document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
       b.classList.add('active');
       document.getElementById('v-'+b.dataset.v).classList.add('active');
-      if(b.dataset.v==='pad') resizePadDots();
+      if(b.dataset.v==='remote') resizePadDots();
       if(b.dataset.v==='files') refreshShelfClipboard();
     });
-
+    
+    document.addEventListener('click', (e)=>{
+      if(e.target.closest && e.target.closest('button, .tile')) navigator.vibrate?.(8);
+    }, true);
+    
     const seekEl = document.getElementById('seekSlider');
     seekEl.oninput = () => { seekEl.dataset.dragging = '1'; setRangeFill(seekEl, Number(seekEl.value) / 10); };
     seekEl.onchange = () => {
@@ -3507,7 +3508,7 @@ public sealed class PcDeckService : IDisposable
       seekCooldownUntil = performance.now() + 350;
       send({type:'media', action:'seek', ratio: Number(seekEl.value)/1000});
     };
-
+    
     const volEl = document.getElementById('volSlider');
     volEl.oninput = () => {
       volEl.dataset.dragging = '1';
@@ -3517,7 +3518,17 @@ public sealed class PcDeckService : IDisposable
       send({type:'volume', value: v});
     };
     volEl.onchange = () => { delete volEl.dataset.dragging; volCooldownUntil = performance.now() + 350; };
-
+    
+    const briEl = document.getElementById('briSlider');
+    briEl.oninput = () => {
+      const v = Number(briEl.value);
+      setRangeFill(briEl, v);
+      document.getElementById('briVal').textContent = v + '%';
+      const now = performance.now();
+      if(now - briSendAt > 120){ briSendAt = now; send({type:'brightness', value: v}); }
+    };
+    briEl.onchange = () => { send({type:'brightness', value: Number(briEl.value)}); };
+    
     function toggleKbd(){
       const d = document.getElementById('kbdDrawer');
       d.classList.toggle('open');
@@ -3530,7 +3541,7 @@ public sealed class PcDeckService : IDisposable
       inp.value = '';
     }
     document.getElementById('kbdInput').addEventListener('keydown', (e)=>{ if(e.key==='Enter') sendTyped(); });
-
+    
     const pad = document.getElementById('touchPad');
     const dotCanvas = document.getElementById('padDots');
     const dotCtx = dotCanvas.getContext('2d');
@@ -3549,7 +3560,7 @@ public sealed class PcDeckService : IDisposable
           const d = Math.hypot(x-rippleX, y-rippleY);
           if(d < maxD){
             const a = (1 - d/maxD) * rippleAlpha;
-            dotCtx.fillStyle = d < 20 ? `rgba(215,25,33,${a.toFixed(2)})` : (isLight ? `rgba(17,17,19,${a.toFixed(2)})` : `rgba(244,244,245,${a.toFixed(2)})`);
+            dotCtx.fillStyle = d < 20 ? `rgba(239,68,68,${a.toFixed(2)})` : (isLight ? `rgba(11,13,18,${a.toFixed(2)})` : `rgba(244,245,247,${a.toFixed(2)})`);
             dotCtx.beginPath();
             dotCtx.arc(x, y, 1.3 + (1-d/maxD)*1.8, 0, Math.PI*2);
             dotCtx.fill();
@@ -3565,7 +3576,7 @@ public sealed class PcDeckService : IDisposable
       if(rippleAlpha <= 0.05){ rippleAlpha = 0.92; requestAnimationFrame(drawDotRipple); }
       else rippleAlpha = 0.92;
     }
-
+    
     let lastX = 0, lastY = 0, totalTravel = 0, maxFingers = 0, downTime = 0, lastTapEnd = 0, dragging = false;
     function releaseDrag(){
       if(dragging){ dragging = false; send({type:'mouse_up'}); }
@@ -3573,7 +3584,7 @@ public sealed class PcDeckService : IDisposable
     }
     pad.addEventListener('touchstart', (e)=>{
       e.preventDefault();
-      document.getElementById('padHint').style.opacity = '0.22';
+      document.getElementById('padHint').style.opacity = '0.18';
       triggerRipple(e.touches[0].clientX, e.touches[0].clientY);
       if(e.touches.length===1 && maxFingers===0){
         const now = performance.now();
@@ -3613,14 +3624,14 @@ public sealed class PcDeckService : IDisposable
     }, {passive:false});
     pad.addEventListener('touchcancel', releaseDrag);
     document.addEventListener('visibilitychange', ()=>{ if(document.hidden) releaseDrag(); });
-
+    
     function updateDynamicGameLabels(){
       const recLbl = document.getElementById('recBtnLbl');
       if(recLbl && recState) recLbl.textContent = 'Stop ' + fmtTime(recSec);
       const pt = document.getElementById('presentTimerTxt');
       if(pt) pt.textContent = fmtTime(slideSec);
     }
-
+    
     function renderMode(force){
       const key = `${activeMode}|${recState?1:0}|${micMutedState?1:0}`;
       if(!force && key === lastModeKey) return;
@@ -3632,10 +3643,10 @@ public sealed class PcDeckService : IDisposable
             <div class="present-timer" id="presentTimerTxt">${fmtTime(slideSec)}</div>
             <button class="present-big" onclick="runMacro('slide_next')">${ico('<polyline points="9 18 15 12 9 6"/>')}<span>Next slide</span></button>
             <div class="present-row">
-              <button class="mcard" style="aspect-ratio:auto" onclick="runMacro('slide_start')">${ico('<polygon points="6 4 20 12 6 20 6 4"/>')}<span>Start</span></button>
-              <button class="mcard" style="aspect-ratio:auto" onclick="runMacro('slide_prev')">${ico('<polyline points="15 18 9 12 15 6"/>')}<span>Back</span></button>
-              <button class="mcard" style="aspect-ratio:auto" onclick="runMacro('slide_black')">${ico('<rect x="4" y="4" width="16" height="16" rx="2"/>')}<span>Black</span></button>
-              <button class="mcard rec" style="aspect-ratio:auto" onclick="runMacro('slide_end')">${ico('<rect x="6" y="6" width="12" height="12" rx="1"/>')}<span>End</span></button>
+              <button class="mcard" onclick="runMacro('slide_start')">${ico('<polygon points="6 4 20 12 6 20 6 4"/>')}<span>Start</span></button>
+              <button class="mcard" onclick="runMacro('slide_prev')">${ico('<polyline points="15 18 9 12 15 6"/>')}<span>Back</span></button>
+              <button class="mcard" onclick="runMacro('slide_black')">${ico('<rect x="4" y="4" width="16" height="16" rx="2"/>')}<span>Black</span></button>
+              <button class="mcard rec" onclick="runMacro('slide_end')">${ico('<rect x="6" y="6" width="12" height="12" rx="1"/>')}<span>End</span></button>
             </div>
           </div>`;
         return;
@@ -3671,7 +3682,7 @@ public sealed class PcDeckService : IDisposable
         `<button class="mcard${m[3]?' rec':''}" onclick="runMacro('${m[2]}')">${ico(m[0])}<span${m[4]?` id="${m[4]}"`:''}>${m[1]}</span></button>`
       ).join('') + `</div>`;
     }
-
+    
     function runMacro(cmd){
       if(cmd === 'slide_start'){
         if(!slideTimer){ slideSec = 0; slideTimer = setInterval(()=>{ slideSec++; updateDynamicGameLabels(); }, 1000); }
@@ -3691,7 +3702,7 @@ public sealed class PcDeckService : IDisposable
       activeMode = b.dataset.m;
       renderMode(true);
     });
-
+    
     function armPower(btn, action){
       if(btn.classList.contains('armed')){
         btn.classList.remove('armed');
@@ -3703,12 +3714,15 @@ public sealed class PcDeckService : IDisposable
       lbl.textContent = 'Tap again';
       setTimeout(()=>{ btn.classList.remove('armed'); lbl.textContent = orig; }, 3000);
     }
-
+    
     function forgetLocalToken(){
       localStorage.removeItem('np_deck_tok');
       fetch('/logout', { method: 'POST' }).finally(() => location.replace('/'));
     }
-
+    
+    setRangeFill(volEl, 50);
+    setRangeFill(briEl, 50);
+    setRangeFill(seekEl, 0);
     renderMode(true);
     resizePadDots();
     window.addEventListener('resize', resizePadDots);

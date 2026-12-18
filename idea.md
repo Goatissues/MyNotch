@@ -1103,3 +1103,107 @@ Build a lightweight, native-feeling Windows top-edge Notch / Floating Island uti
 * **Unchanged:** Liquid and Candy Glass shaders, Quick Controls, Agents filter bar, island capsule handle, Smart screenshot logic, single volume suppression, Lyrics toggle, PC Deck/Shelf hub, and the Help/About theme lock. `Models/NotchConfig.cs` was not changed because the renderer resolves the default. No Light or Thin weights were introduced.
 * **Verification:** `UI/SettingsWindow.xaml` is well-formed XML. `dotnet build MyNotch.csproj -c Release` passes with 0 warnings and 0 errors, built to a separate output folder because the running app locks `bin\Release`. The Sites host cleanup was checked against the sample domains.
 * **Not Verified On Screen:** I did not render the new font sizes, the tab transition, or the indicator glide. Larger text may tighten some fixed-width chips, and the 170ms animation should be checked by eye. Tabular numerals for timestamps are not enabled, because SkiaSharp does not expose an OpenType feature toggle here.
+## 2026-12-17 - Live Talking Fix, Resource Pass, Privacy Hardening & v1.1.0 Release (Phase 5)
+
+* **Live Talking Pill (`Services/CallsPrivacyService.cs`, `Windowing/NotchWindow.cs`):**
+  * Mic detection in the ConsentStore now accepts `LastUsedTimeStop == 0` or a `Stop` older than `Start`. Before, a refreshed `Start` with a stale `Stop` was missed, which most likely caused the pill to fall back to the resting face. The live cause was not reproduced because no mic session was active during testing.
+  * An active call now runs a 1000 ms progress tick. The elapsed time is extrapolated from the last poll (`GetLiveCallsState`), so it ticks every second even without music. Before, it only updated on the 900 ms poll, and only when media was playing.
+  * `UpdateCallsState` reconciles the progress timer, so it stops as soon as the mic is released.
+  * The poll runs every 900 ms during a call, while a camera is active, or with the Calls tab open. Otherwise it runs every 2000 ms.
+* **Native Leak Fix (`Services/MediaService.cs`):** The album-art LRU fallback re-encoded PNG on every hit and never disposed the `SKData`. The `SKData` is now disposed after the image is decoded.
+* **Optical Backdrop Release:** The DXGI backdrop and its timer are released on Windows session lock (`WTSRegisterSessionNotification`, `WM_WTSSESSION_CHANGE`) and restored on unlock. Release for Acrylic, hidden, and screenshot states is unchanged.
+* **Collapsed Redraws (`Windowing/NotchWindow.cs`):** The 1 s system-status sample no longer forces a frame while collapsed when the rounded readout, minute, and weather fields are unchanged. Expanded views still render on every sample.
+* **Privacy - Clipboard Images (`Services/ClipboardHistoryService.cs`):** Clipboard images are encrypted at rest with Windows DPAPI as `.dpapi` files. Thumbnails and copy-back decrypt in memory. Legacy plaintext `.png` files are migrated and deleted on load.
+* **Privacy - App Log (`Services/AppLog.cs`):** Exceptions log only the type, HResult, and up to six method names. Messages and paths are no longer written. The log is capped at 1 MB and restarts when it exceeds the cap.
+* **Privacy - Log Context:** Removed site hosts, Start Menu and taskbar app names, and notification app names from log context strings in `WebDrawerService`, `TaskbarAppService`, and `NotificationReminderService`.
+* **Privacy - Audited, No Change Needed:** The PC Deck device store holds only token hashes. `Clipboard` text is already DPAPI-protected. The calls service writes no audio or call logs.
+* **Release (`MyNotch.csproj`, `obfuscar.xml`, `UI/WhatsNewWindow.xaml`):**
+  * Version bumped to 1.1.0 for `Version` and `InformationalVersion`.
+  * Obfuscar now skips renaming for P/Invoke structs (`POINT`, `RECT`, `WNDCLASSEX`, `DATA_BLOB`, `PROPVARIANT`, `INPUT`, and others). `MyNotch.Models` (NotchConfig, ReminderItem) and `MyNotch.UI.*` (XAML `x:Name` fields) were already excluded.
+  * `DebugType` is `none` for Release and the build is ReadyToRun single-file.
+  * `UpdateService` targets `https://github.com/Goatissues/MyNotch` and downloads the `MyNotch.exe` asset with its `.sha256`, which matches `build-final.ps1`.
+  * The What's New card now lists five v1.1.0 highlights.
+* **Build & Smoke Test:**
+  * `dotnet build MyNotch.csproj -c Release` passes with 0 warnings and 0 errors.
+  * `build-final.ps1` produced `dist\MyNotch.exe` (92.34 MB, obfuscated, ReadyToRun, unsigned). SHA-256 `8A191F3958F369981F592CE109A4A9D9EE26BAECFCF745D069CA0520AEFC1A44`.
+  * The obfuscated exe stayed running for 45+ seconds with no new exceptions in `app.log`.
+  * The only logged error is `RegisterHotKey failed for Ctrl+Alt+M` (Win32 1409), which means another process already holds that combo. It is not caused by these changes.
+* **Measured:** Steady idle is about 3.8% of one core over 30 s, after a 45 s warm-up, and private memory is about 320 MB. This is not zero, and it is not reduced from the previous build in this session. The remaining source has not been profiled. Candidates are the visualizer and ambient timers, the one-second telemetry sampling, and the per-frame render path.
+* **Not Verified:** Live mic detection during a real call, clipboard image round-trip through DPAPI, session-lock release on a real lock, the rendered What's New layout, and the idle CPU target.
+
+## 2026-12-17 - Shelf Drag-Out & PC Deck Mobile UI Overhaul
+
+* **Shelf Drag-Out (`Windowing/NotchWindow.cs`):**
+  * A left press on a Shelf file tile records `_pendingShelfDragItemId` and the logical start point. Opening still happens on mouse-up, so a click under 6 px opens the file as before.
+  * Once the pointer moves 6 logical px or more with the left button held, `StartShelfFileDrag` resolves the path from `_shelfState.Files`, checks `File.Exists`, sets `_isDraggingShelfFile`, kills `TIMER_COLLAPSE`, calls `ReleaseCapture`, and runs `System.Windows.DragDrop.DoDragDrop` with a FileDrop `DataObject` (Copy | Move).
+  * The `finally` block clears `_isDraggingShelfFile` and `_pendingShelfDragItemId`. While a drag is active, `WM_MOUSELEAVE` and the collapse timer are ignored. After the drag, the collapse timer starts only if the pointer is outside the window.
+* **Reveal in File Explorer:** Right-click on a Shelf tile or its remove button raises `ShelfRevealFileRequested`. `FileShelfService.RevealFile` runs `explorer.exe /select,"<path>"`. `App.xaml.cs` wires the event.
+* **PC Deck Brightness (`Services/PcDeckService.cs`, `App.xaml.cs`):** New `brightness` WebSocket command (`value` 0–100) raises `BrightnessSetRequested`, which calls `QuickControlsService.SetBrightnessPercent`. Existing command names are unchanged.
+* **PC Deck Mobile UI (`Services/PcDeckService.cs`, `BuildPwaHtml`):**
+  * Matte obsidian palette: `#090A0D` background, `#13151B` cards, 1px `rgba(255,255,255,.08)` borders, `#F4F5F7` text, `#9BA3B0` secondary, `#22C55E` live dot, `#EF4444` destructive. No gradients, glows, or CDN calls. The system font stack, tabular numerals, `viewport-fit=cover`, and safe-area padding are applied.
+  * Header: MyNotch wordmark, connection dot (green live, amber connecting, grey off), and a battery and latency pill. A red REC pill appears while recording. Latency is a timed `/auth-check` request every 4 s.
+  * Frosted bottom nav (`backdrop-filter: blur(16px)`) with four 52 px tabs (Remote, Media, Apps, Files) and 1.5 px icons.
+  * Remote: trackpad with the existing gesture logic, Left and Right click, keyboard drawer, quick tiles (Lock, Sleep, Screenshot, Brightness slider), System stats, Modes (Game, Present, Movie, Work), Restart and Shut down with arm-to-confirm, Appearance, install card, and Unpair.
+  * Media: album art thumbnail, title and artist, scrub, Previous / Play-Pause / Next pills, and a mute button with a volume slider.
+  * Apps: 44 px browser search bar at the top of `#v-apps`, then the app grid.
+  * Files: "Send to PC" card with tap-to-pick or drag-and-drop, a live progress bar, and status text. Below it are the text-to-clipboard card, the PC clipboard card, and the PC Shelf list with extension badges, sizes, and a one-tap Get button.
+  * Motion: 160 ms `cubic-bezier(0.22,1,0.36,1)` on presses and tab changes, `navigator.vibrate?.(8)` on button taps (not on the trackpad), and `overflow-x:hidden` on the app and views.
+  * Removed: the Frosted surface option (the Appearance control is now Dark, Auto, Light; a saved Frosted setting falls back to Dark), the album-art background blur, the separate PC and Modes tabs (folded into Remote), and the header install button (the install card remains in Remote).
+* **Unchanged:** WebSocket command names, `/shelf/*` token auth, the `/manifest.json` and Apple and Android Add-to-Home-Screen tags, no Service Worker, the `#v-apps` browser search bar, and the pairing and waiting pages.
+* **Verification:**
+  * All three embedded `<script>` blocks in `PcDeckService.cs` pass `node --check` (with the C# `{{token}}` placeholders replaced).
+  * Every `getElementById` target in the new PWA exists in its markup, except `recBtnLbl`, which `renderMode` creates at runtime.
+  * `dotnet build MyNotch.csproj -c Release` passes with 0 warnings and 0 errors.
+  * `build-final.ps1` produced `dist\MyNotch.exe` (92.34 MB, obfuscated, ReadyToRun, unsigned). SHA-256 `18E7C74E0326838E1CD6F4D1B5265842FB611E0B1CB422A4D54DE2B5351C7D1E`, written to `dist\MyNotch.exe.sha256`.
+* **Not Verified:** Drag-out into Explorer, a browser, or chat apps on a real desktop session, which needs a manual test. Mobile layout at 360–430 px, the no-horizontal-overflow check, and zero console errors in a real phone browser. The brightness slider is set-only, because the PC does not send the current brightness in telemetry, so it starts at 50%. Brightness only takes effect on monitors that support DDC/CI.
+
+## 2026-12-18 - Fluid Motion Overhaul, Zero-Allocation Render Pass & Live RAM/CPU Benchmark (Phase 6)
+
+* **Frame Pacing (`Windowing/NotchWindow.cs`):**
+  * Balanced frame gate relaxed from `1/60 s` to `1/64 s` so 60 Hz VSync jitter no longer halves the frame rate. Fluid (default) was already ungated.
+  * `dt` is clamped to `[1/240 s, 1/30 s]`, so a single GC pause cannot teleport a spring to its target.
+* **Spring Feel (`Windowing/NotchWindow.cs`):**
+  * Stiffness is `135 + smoothing * 115` (was `240 + smoothing * 260`).
+  * Damping ratio is 0.86 on expand (was 0.78), 0.90 when morphing out of the top-edge handle (was 0.84), and 0.94 on collapse (unchanged).
+  * Settle thresholds are `0.25 px` position and `0.5 px/s` velocity. Measured 2% settle time is roughly 0.33–0.37 s (was about 0.25–0.29 s).
+  * Tab transition is 0.24 s (was 0.17 s).
+  * The idle trim timer is also armed once at launch, so startup-only caches are released about 20 s after start.
+* **Region Stutter (`Windowing/NotchWindow.cs`):** While animating, one cached union of the start and target silhouettes (24/16 px pad, Island top-edge bridge kept) replaces the per-frame `SetWindowRgn`. The tight silhouette is applied once on settle or on a layout change. `EnsureAnimationTicking()` consolidates the three animation-start sites.
+* **Choreography (`Rendering/NotchRenderer.cs`, `NotchRenderFrame.IsCollapsing`):**
+  * Expanded content scale-blooms 0.93 → 1.00, coupled to shell progress.
+  * Content alpha fades in from progress 0.25 on expand, and fades out from 0.30 on collapse (faster).
+  * Tab switch: the outgoing body slides away and fades out, the incoming body fades in with cubic-out and glides ±12 px by tab-index direction, and the indicator dot uses a critically damped spring ease.
+* **Allocation Pass (`Rendering/NotchRenderer.cs`):** Cached the ambient petal, glint, ring-glyph, and Focus-badge paths (the Focus crescent uses clip difference instead of `SKPath.Op`). Removed per-frame artwork `SKRoundRect`. Cached the optical sharp, soft, and lens shaders, rebuilt only when inputs change. Still allocated per frame: the CandyGlass iridescence runtime shader (animated `uTime`) and static icon helpers in `NotchRenderer.Modules.cs`.
+* **Build:** `dotnet build MyNotch.csproj -c Release` passes with 0 warnings and 0 errors. `build-final.ps1` produced `dist\MyNotch.exe` at 92.34 MB, SHA-256 `B8DC2A3019D3EDD626B799B6D09A56B1F57B4646605911735FA2E6C542C721FA`.
+* **Live Benchmark (`dist\MyNotch.exe`, 16 logical cores, live config = Acrylic):**
+  * Warm-up (0–10 s): 2.35% average CPU during startup.
+  * Settled idle (15–45 s): 0.13% average CPU (gate ≤ 0.5%). Private 253–256 MB, flat. Working set 327 MB until the idle trim at about 22 s. Handles 1250 flat.
+  * Post-idle trim (50–65 s): 0.14% average CPU. Working set 43 → 57 MB, regrowing toward a plateau of about 55 MB. Private 253–257 MB, flat. Handles 1250 → 1246.
+  * 150 s soak: working set plateaus near 55 MB from 70 s to 150 s, private stays 254–259 MB, handles decline 1251 → 1218, and settled CPU stays around 0.1%. No crash lines.
+  * Glass preset (copied config, Auto capture, pre-trim build): settled CPU about 0.17%.
+  * One pre-trim run showed a one-time +20 MB, 1% CPU step at about 50 s. It plateaued and did not recur in later runs. Cause not identified.
+  * `RegisterHotKey` for Ctrl+Alt+M fails with Win32 1409 at every launch, meaning another app holds the hotkey. It is logged, not a crash.
+* **Not Verified:** Live frame pacing and DWM stutter during expand, collapse, and tab switch. These need visual capture, and the benchmark above only covers idle. Collapsed Glass presets still refresh the DXGI lens at 500 ms, which is not disabled.
+* **Open:** The Shelf drag-out is `DragDropEffects.Copy | Move` (`Windowing/NotchWindow.cs`, documented as such on 2026-12-17). It is not Copy-only, and it was left unchanged.
+
+## 2026-12-18 - Final Polish, High-Load Composition & Copy-Only Shelf Drag-Out (Phase 7, v1.1.0)
+
+* **Expanded Content Clip (`Rendering/NotchRenderer.cs`):** The expanded body and tab transition are wrapped in `canvas.ClipPath(_pillPath, Intersect, antialias: true)` before the scale-bloom transform, so text and cards never bleed past the animated pill border. The clip sits outside the bloom so the pill edge stays exact. `Render` already clips the whole content layer to the same path, so this is explicit belt-and-braces with no visible change.
+* **Fade Curves (`Rendering/NotchRenderer.cs`):**
+  * Expand: content alpha maps shell progress 0.30 → 1.0 to 0 → 1.
+  * Collapse: content alpha maps shell progress 1.0 → 0.50 to 1 → 0, so content is gone before the shell narrows.
+  * Content is drawn only above progress 0.30 on expand and above 0.50 on collapse.
+* **Gaming / Fullscreen GPU Guard (`Windowing/NotchWindow.cs`):** `WantsOpticalRefraction()` returns false while the notch is in fullscreen, so DXGI capture and its GPU readbacks pause. The frame falls back to the existing non-capture GPU glass surface. Entering fullscreen releases the lens with no readbacks. Leaving fullscreen resumes capture through the existing timer, with no synchronous forced capture. Desktop and shell windows and MyNotch's own PID are already excluded by `FullscreenMonitorService`.
+* **Animation Deferral (`Windowing/NotchWindow.cs`):** Non-critical repaints are skipped while `_isAnimating`:
+  * The progress/visualizer timer and media, lyrics, and status updates no longer add a second paint per vsync. The animation tick already repaints, so the new state appears on the next frame.
+  * The DXGI lens recapture was already gated on `_isAnimating` and is unchanged.
+  * The idle-trim timer re-arms for 1.5 s instead of dropping its trim.
+* **GC / Page-Fault Protection (`Windowing/NotchWindow.cs`):**
+  * The one-time startup trim still runs 20 s after launch. It runs `GC.Collect` (non-blocking, compacting) plus `SetProcessWorkingSetSizeEx`.
+  * Later idle trims run only a non-blocking `GC.Collect(2, Optimized, blocking: false)`. Working-set trimming is never repeated.
+  * `GCSettings.LatencyMode` is `SustainedLowLatency` only while an animation runs, and `Interactive` otherwise. This is best-effort and wrapped in try/catch.
+* **Process Priority:** No code sets `PriorityClass`, so MyNotch stays at Normal.
+* **Render Surface:** `Resize` reallocates the bitmap and swap-chain buffers only when the window pixel size changes. The window size is fixed during spring animation, so nothing is reallocated per frame.
+* **Shelf Drag-Out (`Windowing/NotchWindow.cs`):** `DoDragDrop` now uses `DragDropEffects.Copy` only. This replaces `Copy | Move` and resolves the open item from the Phase 6 entry.
+* **Build:** `dotnet build MyNotch.csproj -c Release` passes with 0 warnings and 0 errors.
+* **Verification (`build-final.ps1`):** `dist\MyNotch.exe` is 92.35 MB, obfuscated, ReadyToRun, SHA-256 `9E1045709EB45C749A5002EFBC00785DB807A566A2DBFE3E926A2D5285AA5808`. A 30 s settled-idle check averaged 0.20% CPU over 15–30 s (gate ≤ 0.5%). Private memory held at 256–262 MB, and the one-time startup trim dropped working set from about 332 MB to about 38 MB at about 22 s. Handles held at 1271–1273, and there were 0 new crash lines. The only new log line is the pre-existing `RegisterHotKey` Ctrl+Alt+M conflict (Win32 1409).

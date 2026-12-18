@@ -144,8 +144,8 @@
                             </Grid.ColumnDefinitions>
                             <Border Width="4" Height="14" CornerRadius="2" Background="#3B82F6" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,3,0,0" />
                             <StackPanel Grid.Column="1">
-                                <TextBlock Text="Windows Search &amp; Native App Presence" FontSize="13.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
-                                <TextBlock Text="Type MyNotch directly in Windows Search or Start Menu to launch or jump straight into Settings, complete with the custom Pixel-M obsidian icon."
+                                <TextBlock Text="One PC Deck for Phone" FontSize="13.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                <TextBlock Text="PC Deck and Send to Phone now share one LAN server. Scan the QR code from either place to pair, install the web app to your home screen, and move files both ways. File access requires the pairing token, and the server only listens on private networks."
                                            FontSize="12" LineHeight="18" Foreground="#949DB0" TextWrapping="Wrap" Margin="0,3,0,0" />
                             </StackPanel>
                         </Grid>
@@ -158,8 +158,8 @@
                             </Grid.ColumnDefinitions>
                             <Border Width="4" Height="14" CornerRadius="2" Background="#3B82F6" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,3,0,0" />
                             <StackPanel Grid.Column="1">
-                                <TextBlock Text="Redesigned Settings &amp; Bento Module Grid" FontSize="13.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
-                                <TextBlock Text="Fixed high-contrast UI accent keeps every switch crisp even on pure-white notch themes, with a clean 3×3 Bento grid for toggling island modules."
+                                <TextBlock Text="Live Talking Pill That Keeps Up" FontSize="13.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                <TextBlock Text="The collapsed pill shows the live microphone state while a call runs in desktop or Store apps. The elapsed timer ticks every second and clears as soon as the mic is released."
                                            FontSize="12" LineHeight="18" Foreground="#949DB0" TextWrapping="Wrap" Margin="0,3,0,0" />
                             </StackPanel>
                         </Grid>
@@ -172,13 +172,27 @@
                             </Grid.ColumnDefinitions>
                             <Border Width="4" Height="14" CornerRadius="2" Background="#3B82F6" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,3,0,0" />
                             <StackPanel Grid.Column="1">
-                                <TextBlock Text="Guided First-Run Welcome &amp; Clean Uninstaller" FontSize="13.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
-                                <TextBlock Text="Streamlined 3-step onboarding for shape, permissions, and startup, plus a native Windows Apps &amp; Features uninstaller that restores your taskbar cleanly."
+                                <TextBlock Text="Sharper Typography and Smooth Tabs" FontSize="13.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                <TextBlock Text="Segoe UI Variable typography with a tighter weight ramp, a 170 ms tab slide-and-fade, and a gliding active-tab indicator."
                                            FontSize="12" LineHeight="18" Foreground="#949DB0" TextWrapping="Wrap" Margin="0,3,0,0" />
                             </StackPanel>
                         </Grid>
 
                         <!-- Highlight 4 -->
+                        <Grid Margin="0,0,0,16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="18" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="4" Height="14" CornerRadius="2" Background="#3B82F6" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,3,0,0" />
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="Help, About and Cleaner Sites" FontSize="13.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                <TextBlock Text="New Help and About pages in Settings, with a Check for Updates button in About. Sites now show clean domains such as github.com instead of raw host strings."
+                                           FontSize="12" LineHeight="18" Foreground="#949DB0" TextWrapping="Wrap" Margin="0,3,0,0" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Highlight 5 -->
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="18" />
@@ -186,8 +200,8 @@
                             </Grid.ColumnDefinitions>
                             <Border Width="4" Height="14" CornerRadius="2" Background="#3B82F6" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,3,0,0" />
                             <StackPanel Grid.Column="1">
-                                <TextBlock Text="PC Deck &amp; Floating Liquid Glass Taskbar" FontSize="13.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
-                                <TextBlock Text="Control media, volume, brightness, screenshots, and pinned apps wirelessly from your phone alongside the floating glass taskbar."
+                                <TextBlock Text="Lighter and More Private" FontSize="13.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                <TextBlock Text="Lower idle CPU and memory: the optical backdrop pauses when the notch is hidden, the session is locked, or Acrylic or solid themes are active, and repeated album-art re-encoding is gone. Clipboard images are now encrypted at rest with Windows DPAPI, and the app log no longer records URLs, app names, or file paths."
                                            FontSize="12" LineHeight="18" Foreground="#949DB0" TextWrapping="Wrap" Margin="0,3,0,0" />
                             </StackPanel>
                         </Grid>
@@ -197,7 +211,7 @@
 
             <!-- Footer -->
             <Grid Grid.Row="2" Margin="0,18,0,0">
-                <TextBlock Text="MyNotch · Native Windows" FontSize="12" Foreground="#7A8396" VerticalAlignment="Center" />
+                <TextBlock Text="MyNotch - Native Windows" FontSize="12" Foreground="#7A8396" VerticalAlignment="Center" />
                 <Button Content="Got it"
                         Style="{StaticResource PrimaryPillButton}"
                         HorizontalAlignment="Right"

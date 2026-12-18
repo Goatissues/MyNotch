@@ -294,7 +294,7 @@ public sealed class WebDrawerService : IDisposable
             }
             catch (Exception ex)
             {
-                AppLog.Write($"WebView2 drawer fallback ({normalized})", ex);
+                AppLog.Write("WebView2 drawer fallback", ex);
                 _webViewUnavailable = true;
                 _drawerWindows.Remove(siteKey);
             }
@@ -363,7 +363,7 @@ public sealed class WebDrawerService : IDisposable
         }
         catch (Exception ex)
         {
-            AppLog.Write($"Open web drawer site ({normalized})", ex);
+            AppLog.Write("Open web drawer site", ex);
         }
     }
 
@@ -1192,7 +1192,7 @@ public sealed class WebDrawerService : IDisposable
             }
             catch (Exception ex)
             {
-                AppLog.Write($"WebDrawer WebView2 init ({_host})", ex);
+                AppLog.Write("WebDrawer WebView2 init", ex);
             }
         }
 

@@ -186,6 +186,26 @@ public sealed class FileShelfService : IDisposable
         }
     }
 
+    public void RevealFile(Guid id)
+    {
+        ShelfFileItem? item;
+        lock (_filesLock)
+        {
+            item = _files.FirstOrDefault(f => f.Id == id);
+        }
+        if (item is null) return;
+        if (!File.Exists(item.FullPath) && !Directory.Exists(item.FullPath)) return;
+
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.FullPath}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("Reveal shelf file", ex);
+        }
+    }
+
     public void RemoveFile(Guid id)
     {
         SKImage? retiredThumb = null;

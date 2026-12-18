@@ -37,6 +37,7 @@ public sealed class NotchWindow : IDisposable
     private const uint WM_NCHITTEST = 0x0084;
     private const uint WM_SETCURSOR = 0x0020;
     private const uint WM_MOUSEMOVE = 0x0200;
+    private const ulong MK_LBUTTON = 0x0001;
     private const uint WM_LBUTTONDOWN = 0x0201;
     private const uint WM_LBUTTONUP = 0x0202;
     private const uint WM_RBUTTONUP = 0x0205;
@@ -48,6 +49,9 @@ public sealed class NotchWindow : IDisposable
     private const uint WM_DPICHANGED = 0x02E0;
     private const uint WM_DISPLAYCHANGE = 0x007E;
     private const uint WM_COPYGLOBALDATA = 0x0049;
+    private const uint WM_WTSSESSION_CHANGE = 0x02B1;
+    private const uint WTS_SESSION_LOCK = 0x7;
+    private const uint WTS_SESSION_UNLOCK = 0x8;
     private const uint MSGFLT_ALLOW = 1;
 
     private const nint HTTRANSPARENT = -1;
@@ -65,6 +69,7 @@ public sealed class NotchWindow : IDisposable
     private const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
     private const float TopEdgeHandleWidth = 92f;
     private const float TopEdgeHandleHeight = 5f;
+    private const float ShelfDragThresholdPx = 6f;
 
     private readonly WndProcDelegate _wndProc;
     private readonly nint _hwnd;
@@ -81,6 +86,8 @@ public sealed class NotchWindow : IDisposable
     private ClipboardState _clipboardState = ClipboardState.Empty;
     private FileShelfState _shelfState = FileShelfState.Empty;
     private CallsPrivacyState _callsState = CallsPrivacyState.Empty;
+    private DateTime _callsStateReceivedUtc = DateTime.UtcNow;
+    private bool _sessionLocked;
     private AgentsState _agentsState = AgentsState.Empty;
     private LauncherState _launcherState = LauncherState.Empty;
     private FocusTimerState _focusTimerState = FocusTimerState.Default;
@@ -102,6 +109,10 @@ public sealed class NotchWindow : IDisposable
     private NotchDynamicHit? _hoveredDynamicHit;
     private NotchControlId _pressedControl = NotchControlId.None;
     private NotchDynamicHit? _pressedDynamicHit;
+    private Guid _pendingShelfDragItemId;
+    private float _pendingShelfDragLx;
+    private float _pendingShelfDragLy;
+    private bool _isDraggingShelfFile;
     private string? _copiedOtpCode;
     private long _copiedOtpExpiresUtcTicks;
     private uint _seenLatestNotificationId;
@@ -129,10 +140,19 @@ public sealed class NotchWindow : IDisposable
     private bool _isExpanded;
     private bool _pinnedExpanded;
     private bool _isAnimating;
-    private const double TabTransitionSeconds = 0.17;
+    private bool _startupTrimDone;
+    private const double TabTransitionSeconds = 0.24;
     private NotchTab _previousTab = NotchTab.Music;
     private long _tabTransitionStartTicks;
     private bool _tabTransitionActive;
+    private bool _animEnvelopeValid;
+    private float _animEnvL;
+    private float _animEnvT;
+    private float _animEnvR;
+    private float _animEnvB;
+    private float _animTargetW;
+    private float _animTargetH;
+    private float _animTargetTop;
     private bool _trackingMouse;
     private bool _openDelayPending;
     private bool _progressTimerRunning;
@@ -199,6 +219,7 @@ public sealed class NotchWindow : IDisposable
     public event Action? ShelfSendToPhoneRequested;
     public event Action<Guid>? ShelfOpenFileRequested;
     public event Action<Guid>? ShelfRemoveFileRequested;
+    public event Action<Guid>? ShelfRevealFileRequested;
     public event Action<ClipboardCategoryFilter>? ClipboardFilterRequested;
     public event Action? ClipboardClearRequested;
     public event Action<Guid>? ClipboardCopyRequested;
@@ -346,6 +367,7 @@ public sealed class NotchWindow : IDisposable
         _winH = winH;
 
         _renderer = new NotchRenderer(_hwnd, winW, winH);
+        WTSRegisterSessionNotification(_hwnd, 0);
         DragAcceptFiles(_hwnd, true);
         TryAllowDropMessages(_hwnd);
         UpdateInputRegion();
@@ -354,6 +376,8 @@ public sealed class NotchWindow : IDisposable
         SyncCaptureAffinity();
         SyncOpticalBackdropState(forceCapture: true);
         RenderCurrentFrame();
+        SetAnimationGcLatency(false);
+        SetTimer(_hwnd, TIMER_IDLE_TRIM, 20000u, 0);
     }
 
     private static void TryAllowDropMessages(nint hwnd)
@@ -421,6 +445,8 @@ public sealed class NotchWindow : IDisposable
         }
 
         ApplyVisibilityState();
+        // Entering fullscreen releases DXGI capture with no readbacks; leaving it resumes via the timer (never during animation).
+        SyncOpticalBackdropState(forceCapture: false);
 
         if (!_windowHidden)
         {
@@ -432,7 +458,6 @@ public sealed class NotchWindow : IDisposable
 
             StartGeometryAnimation();
             SyncCaptureAffinity();
-            SyncOpticalBackdropState(forceCapture: true);
         }
         else if (!_isAnimating)
         {
@@ -607,22 +632,45 @@ public sealed class NotchWindow : IDisposable
         }
 
         UpdateProgressTimerState();
-        RenderCurrentFrame();
-    }
-
-    public void UpdateSystemStatus(SystemStatus status)
-    {
-        _systemStatus = status;
         if (!_isAnimating)
         {
             RenderCurrentFrame();
         }
     }
 
+    public void UpdateSystemStatus(SystemStatus status)
+    {
+        SystemStatus previous = _systemStatus;
+        _systemStatus = status;
+        if (_isAnimating || (!_isExpanded && IsSameCollapsedReadout(previous, status)))
+        {
+            return;
+        }
+        RenderCurrentFrame();
+    }
+
+    private static bool IsSameCollapsedReadout(SystemStatus a, SystemStatus b) =>
+        MathF.Round(a.CpuPercent) == MathF.Round(b.CpuPercent) &&
+        MathF.Round(a.RamPercent) == MathF.Round(b.RamPercent) &&
+        a.BatteryPercent == b.BatteryPercent &&
+        a.IsCharging == b.IsCharging &&
+        a.OnAcPower == b.OnAcPower &&
+        MathF.Round(a.DownloadMbps, 1) == MathF.Round(b.DownloadMbps, 1) &&
+        MathF.Round(a.UploadMbps, 1) == MathF.Round(b.UploadMbps, 1) &&
+        a.LocalNow.Date == b.LocalNow.Date &&
+        a.LocalNow.Hour == b.LocalNow.Hour &&
+        a.LocalNow.Minute == b.LocalNow.Minute &&
+        (int?)a.GpuPercent == (int?)b.GpuPercent &&
+        a.GpuTempC == b.GpuTempC &&
+        a.TemperatureC == b.TemperatureC &&
+        a.WeatherCode == b.WeatherCode &&
+        a.LocalArea == b.LocalArea &&
+        a.LocationStatus == b.LocationStatus;
+
     public void UpdateLyrics(LyricsSnapshot lyrics)
     {
         _lyrics = lyrics;
-        if (_isExpanded && _activeTab == NotchTab.Music && _showLyrics)
+        if (!_isAnimating && _isExpanded && _activeTab == NotchTab.Music && _showLyrics)
         {
             RenderCurrentFrame();
         }
@@ -734,13 +782,20 @@ public sealed class NotchWindow : IDisposable
     public void UpdateCallsState(CallsPrivacyState state)
     {
         bool changedSensor = _callsState.MicInUse != state.MicInUse || _callsState.CameraInUse != state.CameraInUse || _callsState.IsMicMuted != state.IsMicMuted;
-        bool elapsedSecChanged = (int)_callsState.CallElapsed.TotalSeconds != (int)state.CallElapsed.TotalSeconds;
         _callsState = state;
+        _callsStateReceivedUtc = DateTime.UtcNow;
+        UpdateProgressTimerState();
         if (!_isAnimating && !_windowHidden &&
-            (changedSensor || (state.MicInUse && elapsedSecChanged) || (_isExpanded && _activeTab == NotchTab.Calls)))
+            (changedSensor || (_isExpanded && _activeTab == NotchTab.Calls)))
         {
             RenderCurrentFrame();
         }
+    }
+
+    private CallsPrivacyState GetLiveCallsState()
+    {
+        if (!_callsState.MicInUse) return _callsState;
+        return _callsState with { CallElapsed = _callsState.CallElapsed + (DateTime.UtcNow - _callsStateReceivedUtc) };
     }
 
     public void UpdateAgentsState(AgentsState state)
@@ -957,6 +1012,17 @@ public sealed class NotchWindow : IDisposable
                 }
 
                 var (lx, ly) = ExtractLogicalPoint(lParam);
+                if (_pendingShelfDragItemId != Guid.Empty && (wParam.ToUInt64() & MK_LBUTTON) != 0)
+                {
+                    float dx = lx - _pendingShelfDragLx;
+                    float dy = ly - _pendingShelfDragLy;
+                    if (dx * dx + dy * dy >= ShelfDragThresholdPx * ShelfDragThresholdPx)
+                    {
+                        StartShelfFileDrag(hwnd);
+                        return 0;
+                    }
+                }
+
                 if (_pressedControl == NotchControlId.Progress)
                 {
                     _scrubPreviewRatio = ComputeScrubRatio(lx);
@@ -1000,7 +1066,13 @@ public sealed class NotchWindow : IDisposable
                     _pressedControl = hit;
                     _pressedDynamicHit = dynHit;
                     SetCapture(hwnd);
-                    if (hit == NotchControlId.Progress)
+                    if (hit == NotchControlId.ShelfOpenFile && dynHit?.ItemId is Guid dragFId && dragFId != Guid.Empty)
+                    {
+                        _pendingShelfDragItemId = dragFId;
+                        _pendingShelfDragLx = lx;
+                        _pendingShelfDragLy = ly;
+                    }
+                    else if (hit == NotchControlId.Progress)
                     {
                         _scrubPreviewRatio = ComputeScrubRatio(lx);
                     }
@@ -1023,6 +1095,7 @@ public sealed class NotchWindow : IDisposable
 
             case WM_LBUTTONUP:
             {
+                _pendingShelfDragItemId = default;
                 if (_pressedControl != NotchControlId.None)
                 {
                     var (lx, ly) = ExtractLogicalPoint(lParam);
@@ -1056,6 +1129,7 @@ public sealed class NotchWindow : IDisposable
             }
 
             case WM_CAPTURECHANGED:
+                _pendingShelfDragItemId = default;
                 if (_pressedControl != NotchControlId.None)
                 {
                     _pressedControl = NotchControlId.None;
@@ -1067,6 +1141,10 @@ public sealed class NotchWindow : IDisposable
 
             case WM_MOUSELEAVE:
                 _trackingMouse = false;
+                if (_isDraggingShelfFile)
+                {
+                    return 0;
+                }
                 CancelPendingOpen();
                 if (_bannerHoverNotified)
                 {
@@ -1199,6 +1277,12 @@ public sealed class NotchWindow : IDisposable
                     WebSiteRemoveRequested?.Invoke(wIdx);
                     return 0;
                 }
+                if (rightHit is NotchControlId.ShelfOpenFile or NotchControlId.ShelfRemoveFile &&
+                    rDyn?.ItemId is Guid revealFId && revealFId != Guid.Empty)
+                {
+                    ShelfRevealFileRequested?.Invoke(revealFId);
+                    return 0;
+                }
                 SettingsRequested?.Invoke();
                 return 0;
             }
@@ -1215,13 +1299,20 @@ public sealed class NotchWindow : IDisposable
                 else if (wParam == TIMER_COLLAPSE)
                 {
                     KillTimer(hwnd, TIMER_COLLAPSE);
-                    SetExpanded(false);
+                    if (!_isDraggingShelfFile)
+                    {
+                        SetExpanded(false);
+                    }
                 }
                 else if (wParam == TIMER_PROGRESS)
                 {
                     if (ShouldRunProgressTimer(out _))
                     {
-                        RenderCurrentFrame();
+                        // The animation tick already repaints every frame; a second paint here only adds work.
+                        if (!_isAnimating)
+                        {
+                            RenderCurrentFrame();
+                        }
                     }
                     else
                     {
@@ -1273,7 +1364,12 @@ public sealed class NotchWindow : IDisposable
                 else if (wParam == TIMER_IDLE_TRIM)
                 {
                     KillTimer(hwnd, TIMER_IDLE_TRIM);
-                    if (!_isExpanded && !_isAnimating)
+                    if (_isAnimating)
+                    {
+                        // Defer rather than drop: no trim or GC lands inside an expand/collapse/tab frame.
+                        SetTimer(hwnd, TIMER_IDLE_TRIM, 1500u, 0);
+                    }
+                    else if (!_isExpanded)
                     {
                         TrimIdleMemory();
                     }
@@ -1291,6 +1387,19 @@ public sealed class NotchWindow : IDisposable
                 RenderCurrentFrame();
                 return 0;
 
+            case WM_WTSSESSION_CHANGE:
+                if (wParam == (nuint)WTS_SESSION_LOCK)
+                {
+                    _sessionLocked = true;
+                    SyncOpticalBackdropState(forceCapture: false);
+                }
+                else if (wParam == (nuint)WTS_SESSION_UNLOCK)
+                {
+                    _sessionLocked = false;
+                    SyncOpticalBackdropState(forceCapture: true);
+                }
+                return 0;
+
             case WM_DESTROY:
                 return 0;
         }
@@ -1305,6 +1414,58 @@ public sealed class NotchWindow : IDisposable
             _openDelayPending = false;
             KillTimer(_hwnd, TIMER_OPEN);
         }
+    }
+
+    private void StartShelfFileDrag(nint hwnd)
+    {
+        Guid id = _pendingShelfDragItemId;
+        ShelfFileItem? item = _shelfState.Files.FirstOrDefault(f => f.Id == id);
+        if (item is null || !System.IO.File.Exists(item.FullPath))
+        {
+            _pendingShelfDragItemId = default;
+            return;
+        }
+
+        _pendingShelfDragItemId = default;
+        _isDraggingShelfFile = true;
+        KillTimer(hwnd, TIMER_COLLAPSE);
+        ReleaseCapture();
+        _pressedControl = NotchControlId.None;
+        _pressedDynamicHit = null;
+        _scrubPreviewRatio = null;
+        _hoveredControl = NotchControlId.None;
+        _hoveredDynamicHit = null;
+
+        try
+        {
+            var data = new System.Windows.DataObject(System.Windows.DataFormats.FileDrop, new[] { item.FullPath });
+            System.Windows.DragDrop.DoDragDrop(
+                new System.Windows.Controls.Border(),
+                data,
+                System.Windows.DragDropEffects.Copy);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("Shelf file drag-out", ex);
+        }
+        finally
+        {
+            _isDraggingShelfFile = false;
+            _pendingShelfDragItemId = default;
+        }
+
+        _trackingMouse = false;
+        if (!_pinnedExpanded && !HoldExpandedForPhoneQr && !_tempScreenshotVisible)
+        {
+            var cursor = new POINT();
+            bool inside = GetCursorPos(ref cursor) && ScreenToClient(hwnd, ref cursor) &&
+                          cursor.X >= 0 && cursor.Y >= 0 && cursor.X < _winW && cursor.Y < _winH;
+            if (!inside)
+            {
+                SetTimer(hwnd, TIMER_COLLAPSE, (uint)Math.Clamp(_config.CollapseDelayMs, 0, 5000), 0);
+            }
+        }
+        RenderCurrentFrame();
     }
 
     private (float X, float Y) ExtractLogicalPoint(nint lParam)
@@ -1876,12 +2037,7 @@ public sealed class NotchWindow : IDisposable
         _previousTab = previousTab;
         _tabTransitionStartTicks = Stopwatch.GetTimestamp();
         _tabTransitionActive = true;
-        if (!_isAnimating)
-        {
-            _isAnimating = true;
-            _lastTickTimestamp = Stopwatch.GetTimestamp();
-            CompositionTarget.Rendering += OnCompositionRendering;
-        }
+        EnsureAnimationTicking();
     }
 
     private void StartGeometryAnimation(bool onlyWhenExpanded = false)
@@ -1891,11 +2047,34 @@ public sealed class NotchWindow : IDisposable
             return;
         }
 
-        if (!_isAnimating)
+        EnsureAnimationTicking();
+    }
+
+    private void EnsureAnimationTicking()
+    {
+        if (_isAnimating)
         {
-            _isAnimating = true;
-            _lastTickTimestamp = Stopwatch.GetTimestamp();
-            CompositionTarget.Rendering += OnCompositionRendering;
+            return;
+        }
+
+        _isAnimating = true;
+        _animEnvelopeValid = false;
+        SetAnimationGcLatency(true);
+        _lastTickTimestamp = Stopwatch.GetTimestamp();
+        CompositionTarget.Rendering += OnCompositionRendering;
+    }
+
+    private static void SetAnimationGcLatency(bool animating)
+    {
+        // Best-effort: SustainedLowLatency keeps blocking Gen2 collections out of an expand/collapse/tab frame.
+        try
+        {
+            System.Runtime.GCSettings.LatencyMode = animating
+                ? System.Runtime.GCLatencyMode.SustainedLowLatency
+                : System.Runtime.GCLatencyMode.Interactive;
+        }
+        catch (Exception)
+        {
         }
     }
 
@@ -1938,12 +2117,7 @@ public sealed class NotchWindow : IDisposable
         SyncOpticalBackdropState(forceCapture: false);
         ExpandedStateChanged?.Invoke();
 
-        if (!_isAnimating)
-        {
-            _isAnimating = true;
-            _lastTickTimestamp = Stopwatch.GetTimestamp();
-            CompositionTarget.Rendering += OnCompositionRendering;
-        }
+        EnsureAnimationTicking();
     }
 
     private int GetNotificationsVisibleCount() =>
@@ -1983,6 +2157,12 @@ public sealed class NotchWindow : IDisposable
         if (!_disposed && Stopwatch.GetTimestamp() < _transientAnimUntilTicks)
         {
             intervalMs = vizMs;
+            return true;
+        }
+
+        if (!_disposed && _callsState.MicInUse && !EffectiveHiddenUntilHover)
+        {
+            intervalMs = 1000u;
             return true;
         }
 
@@ -2059,14 +2239,15 @@ public sealed class NotchWindow : IDisposable
         {
             return;
         }
-        if (_config.MotionMode == MotionMode.Balanced && (now - _lastRenderTimestamp) / (double)Stopwatch.Frequency < (1.0 / 60.0))
+        // Tolerate ~16.67ms VSync jitter so 60Hz panels never beat down to 30fps.
+        if (_config.MotionMode == MotionMode.Balanced && (now - _lastRenderTimestamp) / (double)Stopwatch.Frequency < (1.0 / 64.0))
         {
             return;
         }
 
         _lastTickTimestamp = now;
         _lastRenderTimestamp = now;
-        dt = Math.Clamp(dt, 0.001f, 0.05f);
+        dt = Math.Clamp(dt, 1f / 240f, 1f / 30f);
 
         float targetW = _isExpanded ? GetTargetExpandedWidth() : GetTargetCollapsedWidth();
         float targetH = _isExpanded ? GetTargetExpandedHeight() : GetTargetCollapsedHeight();
@@ -2079,10 +2260,10 @@ public sealed class NotchWindow : IDisposable
         // - Expanding / HUD pop-ups: lively iOS Dynamic Island settle (slight ~2.5% bounce)
         // - Collapsing: crisp critically damped tuck-away with zero wobble
         float smoothing = Math.Clamp(_config.Smoothing, 0.05f, 0.9f);
-        float stiffness = 240f + smoothing * 260f;
+        float stiffness = 135f + smoothing * 115f;
         bool opening = _isExpanded || IsHudPopupActive || IsAlertBannerActive;
         bool morphingOutFromHandle = !IsTopEdgeHandleActive && _currentH < (_config.EffectiveCollapsedHeight - 1f);
-        float geomDampingRatio = opening ? 0.78f : (morphingOutFromHandle ? 0.84f : 0.94f);
+        float geomDampingRatio = opening ? 0.86f : (morphingOutFromHandle ? 0.90f : 0.94f);
         float geomDamping = 2f * geomDampingRatio * MathF.Sqrt(stiffness);
         float progressDamping = 2f * 1.00f * MathF.Sqrt(stiffness * 1.15f);
 
@@ -2118,11 +2299,11 @@ public sealed class NotchWindow : IDisposable
         }
 
         bool settled =
-            IsSpringSettled(_currentW, _velW, targetW, 0.25f, 1.5f) &&
-            IsSpringSettled(_currentH, _velH, targetH, 0.25f, 1.5f) &&
-            IsSpringSettled(_currentR, _velR, targetR, 0.25f, 1.5f) &&
-            IsSpringSettled(_currentTopMargin, _velTopMargin, targetTop, 0.25f, 1.5f) &&
-            IsSpringSettled(_currentFilletRadius, _velFilletRadius, targetFillet, 0.25f, 1.5f) &&
+            IsSpringSettled(_currentW, _velW, targetW, 0.25f, 0.5f) &&
+            IsSpringSettled(_currentH, _velH, targetH, 0.25f, 0.5f) &&
+            IsSpringSettled(_currentR, _velR, targetR, 0.25f, 0.5f) &&
+            IsSpringSettled(_currentTopMargin, _velTopMargin, targetTop, 0.25f, 0.5f) &&
+            IsSpringSettled(_currentFilletRadius, _velFilletRadius, targetFillet, 0.25f, 0.5f) &&
             IsSpringSettled(_currentExpandProgress, _velExpandProgress, targetExpandProgress, 0.004f, 0.02f);
 
         if (settled && !_tabTransitionActive)
@@ -2135,6 +2316,7 @@ public sealed class NotchWindow : IDisposable
             _currentExpandProgress = targetExpandProgress;
             ResetSpringVelocities();
             _isAnimating = false;
+            SetAnimationGcLatency(false);
             CompositionTarget.Rendering -= OnCompositionRendering;
         }
 
@@ -2215,7 +2397,7 @@ public sealed class NotchWindow : IDisposable
             _unreadBadgeCleared,
             _clipboardState,
             _shelfState,
-            _callsState,
+            GetLiveCallsState(),
             _agentsState,
             _launcherState,
             _focusTimerState,
@@ -2245,7 +2427,8 @@ public sealed class NotchWindow : IDisposable
             _openWebHosts,
             LyricsFontFamily: _config.LyricsFontFamily,
             PreviousTab: _previousTab,
-            TabTransitionProgress: tabProgress);
+            TabTransitionProgress: tabProgress,
+            IsCollapsing: !_isExpanded);
 
         _hitLayout = _renderer.Render(frame);
     }
@@ -2319,6 +2502,18 @@ public sealed class NotchWindow : IDisposable
             radiusPx = (int)MathF.Round(4f * _dpiScale);
             filletPx = 0;
         }
+        else if (_isAnimating)
+        {
+            // Single cached union of start + target silhouettes: avoids a DWM region rebuild on every spring frame.
+            GetAnimationEnvelope(out left, out top, out right, out bottom);
+            bridgeTopEdge = !isNotch && (_isExpanded || EffectiveHiddenUntilHover);
+            if (bridgeTopEdge)
+            {
+                top = 0;
+            }
+            radiusPx = 0;
+            filletPx = 0;
+        }
         else
         {
             // Expand the GDI window region by 2px so GDI's 1-bit aliased edge never clips Skia's anti-aliased border/corners.
@@ -2347,7 +2542,9 @@ public sealed class NotchWindow : IDisposable
             return;
         }
 
-        nint region = CreateRoundRectRgn(left, top, right, bottom, radiusPx * 2, radiusPx * 2);
+        nint region = radiusPx > 0
+            ? CreateRoundRectRgn(left, top, right, bottom, radiusPx * 2, radiusPx * 2)
+            : CreateRectRgn(left, top, right, bottom);
         if (region == 0)
         {
             return;
@@ -2401,6 +2598,39 @@ public sealed class NotchWindow : IDisposable
             DeleteObject(region);
             AppLog.Write("SetWindowRgn failed", Marshal.GetLastWin32Error());
         }
+    }
+
+    private void GetAnimationEnvelope(out int left, out int top, out int right, out int bottom)
+    {
+        float targetW = _isExpanded ? GetTargetExpandedWidth() : GetTargetCollapsedWidth();
+        float targetH = _isExpanded ? GetTargetExpandedHeight() : GetTargetCollapsedHeight();
+        float targetTop = TargetTopMargin;
+        bool targetChanged = !_animEnvelopeValid ||
+                             MathF.Abs(targetW - _animTargetW) > 0.5f ||
+                             MathF.Abs(targetH - _animTargetH) > 0.5f ||
+                             MathF.Abs(targetTop - _animTargetTop) > 0.5f;
+        if (targetChanged)
+        {
+            const float padX = 24f;
+            const float padY = 16f;
+            float maxW = _config.MaxLogicalWidth;
+            float maxH = _config.MaxLogicalHeight;
+            float curL = (maxW - _currentW) * 0.5f;
+            float tgtL = (maxW - targetW) * 0.5f;
+            _animEnvL = MathF.Max(0f, MathF.Min(curL, tgtL) - padX);
+            _animEnvR = MathF.Min(maxW, MathF.Max(curL + _currentW, tgtL + targetW) + padX);
+            _animEnvT = MathF.Max(0f, MathF.Min(_currentTopMargin, targetTop) - padY);
+            _animEnvB = MathF.Min(maxH, MathF.Max(_currentTopMargin + _currentH, targetTop + targetH) + padY);
+            _animTargetW = targetW;
+            _animTargetH = targetH;
+            _animTargetTop = targetTop;
+            _animEnvelopeValid = true;
+        }
+
+        left = (int)MathF.Floor(_animEnvL * _dpiScale);
+        top = (int)MathF.Floor(_animEnvT * _dpiScale);
+        right = (int)MathF.Ceiling(_animEnvR * _dpiScale);
+        bottom = (int)MathF.Ceiling(_animEnvB * _dpiScale);
     }
 
     private static void StepSpring(ref float value, ref float velocity, float target, float stiffness, float damping, float dt)
@@ -2488,6 +2718,8 @@ public sealed class NotchWindow : IDisposable
     private bool WantsOpticalRefraction() =>
         !_disposed &&
         !_windowHidden &&
+        !_sessionLocked &&
+        !_isFullscreen &&
         !_tempScreenshotVisible &&
         Stopwatch.GetTimestamp() >= _opticalFallbackUntilTicks &&
         _config.CaptureVisibility != CaptureVisibilityMode.AlwaysVisibleInCaptures &&
@@ -2625,6 +2857,7 @@ public sealed class NotchWindow : IDisposable
         KillTimer(_hwnd, TIMER_PROGRESS);
         KillTimer(_hwnd, TIMER_OPTICAL_BACKDROP);
         KillTimer(_hwnd, TIMER_SCREENSHOT_RESTORE);
+        WTSUnRegisterSessionNotification(_hwnd);
         _renderer.Dispose();
         DestroyWindow(_hwnd);
     }
@@ -2661,17 +2894,27 @@ public sealed class NotchWindow : IDisposable
             _renderer.TrimIdleCaches(
                 releaseOpticalBackdrop: !WantsOpticalRefraction(),
                 releaseAlbumBackdrop: !_mediaState.HasSession);
-            _ = Task.Run(() =>
+
+            if (!_startupTrimDone)
             {
-                try
+                // One-time boot trim: drops startup-only pages. Working-set trimming is never repeated, because
+                // it forces a page-fault storm on the next expand.
+                _startupTrimDone = true;
+                _ = Task.Run(() =>
                 {
-                    GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: true);
-                    _ = SetProcessWorkingSetSizeEx(GetCurrentProcess(), (nint)(-1), (nint)(-1), 0);
-                }
-                catch
-                {
-                }
-            });
+                    try
+                    {
+                        GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: true);
+                        _ = SetProcessWorkingSetSizeEx(GetCurrentProcess(), (nint)(-1), (nint)(-1), 0);
+                    }
+                    catch
+                    {
+                    }
+                });
+                return;
+            }
+
+            GC.Collect(2, GCCollectionMode.Optimized, blocking: false);
         }
         catch
         {
@@ -2679,6 +2922,8 @@ public sealed class NotchWindow : IDisposable
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandle(string? name);
+    [DllImport("wtsapi32.dll")] private static extern bool WTSRegisterSessionNotification(nint hWnd, uint dwFlags);
+    [DllImport("wtsapi32.dll")] private static extern bool WTSUnRegisterSessionNotification(nint hWnd);
     [DllImport("kernel32.dll")] private static extern nint GetCurrentProcess();
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetProcessWorkingSetSizeEx(nint hProcess, nint dwMinimumWorkingSetSize, nint dwMaximumWorkingSetSize, uint flags);
     [DllImport("shell32.dll")] private static extern void DragAcceptFiles(nint hWnd, bool fAccept);

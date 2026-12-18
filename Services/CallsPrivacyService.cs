@@ -45,6 +45,8 @@ public sealed class CallsPrivacyService : IDisposable
     private static readonly string OwnExeName = Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "MyNotch");
 
     private readonly Dispatcher _dispatcher;
+    private static readonly TimeSpan IdlePollActiveInterval = TimeSpan.FromMilliseconds(900);
+    private static readonly TimeSpan IdlePollInterval = TimeSpan.FromMilliseconds(2000);
     private readonly DispatcherTimer _pollTimer;
     private readonly DispatcherTimer _meterTimer;
     private readonly object _cameraLock = new();
@@ -97,7 +99,7 @@ public sealed class CallsPrivacyService : IDisposable
 
         _pollTimer = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
         {
-            Interval = TimeSpan.FromMilliseconds(900)
+            Interval = IdlePollActiveInterval
         };
         _pollTimer.Tick += (_, _) => PollState();
         _pollTimer.Start();
@@ -869,6 +871,11 @@ public sealed class CallsPrivacyService : IDisposable
         string camApp = DetectActiveCapabilityApp("webcam");
         bool micInUse = !string.IsNullOrEmpty(micApp);
         bool camInUse = !string.IsNullOrEmpty(camApp);
+        TimeSpan wantedPoll = micInUse || camInUse || _callsTabVisible ? IdlePollActiveInterval : IdlePollInterval;
+        if (_pollTimer.Interval != wantedPoll)
+        {
+            _pollTimer.Interval = wantedPoll;
+        }
 
         if (micInUse)
         {
@@ -1087,7 +1094,7 @@ public sealed class CallsPrivacyService : IDisposable
                 if (sub is null) continue;
                 object? stopObj = sub.GetValue("LastUsedTimeStop");
                 object? startObj = sub.GetValue("LastUsedTimeStart");
-                if (startObj is long start && start > 0 && stopObj is long stop && stop == 0)
+                if (startObj is long start && start > 0 && stopObj is long stop && (stop == 0 || stop < start))
                 {
                     string clean = subName.Replace('#', '\\');
                     string file = Path.GetFileNameWithoutExtension(clean);

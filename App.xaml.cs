@@ -227,6 +227,7 @@ public partial class App : Application
         _notchWindow.ShelfSendToPhoneRequested += () => _pcDeckService?.ToggleQr();
         _notchWindow.ShelfOpenFileRequested += id => _shelfService?.OpenFile(id);
         _notchWindow.ShelfRemoveFileRequested += id => _shelfService?.RemoveFile(id);
+        _notchWindow.ShelfRevealFileRequested += id => _shelfService?.RevealFile(id);
 
         _callsService = new CallsPrivacyService(Dispatcher);
         _callsService.StateChanged += state =>
@@ -390,6 +391,7 @@ public partial class App : Application
         _pcDeckService.MediaPreviousRequested += () => _ = _mediaService.PreviousAsync();
         _pcDeckService.MediaSeekRequested += ratio => _ = _mediaService.SeekToRatioAsync(ratio);
         _pcDeckService.VolumeSetRequested += pct => _controlsService?.SetVolumePercent(pct);
+        _pcDeckService.BrightnessSetRequested += pct => _controlsService?.SetBrightnessPercent(pct);
         _pcDeckService.VolumeMuteToggleRequested += () => _controlsService?.ToggleMute();
         _pcDeckService.MicMuteToggleRequested += () => _callsService?.ToggleMicMute();
         _pcDeckService.ScreenshotRequested += () => _launcherService?.TakeScreenshot(_config.MonitorDeviceName);

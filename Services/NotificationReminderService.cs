@@ -420,7 +420,7 @@ public sealed class NotificationReminderService : IDisposable
         }
         catch (Exception ex)
         {
-            AppLog.Write($"Open notification app ({target.AppName})", ex);
+            AppLog.Write("Open notification app", ex);
         }
     }
 

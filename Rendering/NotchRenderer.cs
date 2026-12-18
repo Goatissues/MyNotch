@@ -214,6 +214,12 @@ public sealed partial class NotchRenderer : IDisposable
     private float _lastOpticalBlur = -1f;
     private SKImage? _cachedOpticalSharp;
     private SKImage? _cachedOpticalSoft;
+    private SKShader? _opticalSharpShader;
+    private SKShader? _opticalSoftShader;
+    private SKShader? _opticalShader;
+    private SKImage? _opticalShaderSharpSource;
+    private SKRect _opticalShaderDest;
+    private (SKRect Rect, float Radius, float TopOpen, float Fillet, float Bezel, float Chromatic) _opticalShaderKey;
 
     private static readonly SKRuntimeEffect? LiquidGlassOpticalEffect = SKRuntimeEffect.CreateShader("""
         uniform shader uSharp;
@@ -389,6 +395,11 @@ public sealed partial class NotchRenderer : IDisposable
     private readonly SKPath _clipPath = new();
     private readonly SKPath _iconPath = new();
     private readonly SKPath _wavePath = new();
+    private readonly SKPath _petalPath = new();
+    private readonly SKPath _glintPath = new();
+    private readonly SKPath _ringGlyphPath = new();
+    private readonly SKPath _badgeOuterPath = new();
+    private readonly SKPath _badgeCutPath = new();
 
     private SKImage? _lastAlbumArtSource;
     private SKImage? _cachedAlbumArtBackdrop;
@@ -588,6 +599,13 @@ public sealed partial class NotchRenderer : IDisposable
     public void ClearOpticalBackdrop()
     {
         _opticalBackdrop.ClearCachedFrame();
+        _opticalShader?.Dispose();
+        _opticalShader = null;
+        _opticalSharpShader?.Dispose();
+        _opticalSharpShader = null;
+        _opticalSoftShader?.Dispose();
+        _opticalSoftShader = null;
+        _opticalShaderSharpSource = null;
         _cachedOpticalSharp?.Dispose();
         _cachedOpticalSharp = null;
         _cachedOpticalSoft?.Dispose();
@@ -812,38 +830,60 @@ public sealed partial class NotchRenderer : IDisposable
                 destRect.Left,
                 destRect.Top);
 
-            using var sharpShader = _cachedOpticalSharp.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, LinearSampling, sharpMatrix);
-            using var softShader = _cachedOpticalSoft.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, LinearSampling, softMatrix);
-
-            var uniforms = new SKRuntimeEffectUniforms(LiquidGlassOpticalEffect)
+            if (_opticalSharpShader is null || _opticalSoftShader is null ||
+                !ReferenceEquals(_opticalShaderSharpSource, _cachedOpticalSharp) ||
+                !_opticalShaderDest.Equals(destRect))
             {
-                ["uRect"] = new[] { rect.Left, rect.Top, rect.Right, rect.Bottom },
-                ["uRadius"] = Math.Clamp(frame.CornerRadius, 0f, MathF.Min(rect.Width, rect.Height) * 0.5f),
-                ["uTopOpen"] = frame.Mode == IslandMode.Notch ? 1f : 0f,
-                ["uFillet"] = fillet,
-                ["uBezelStr"] = frame.ThemePreset switch
-                {
-                    NotchThemePreset.Glass => 1f,
-                    NotchThemePreset.CandyGlass => 0.94f,
-                    NotchThemePreset.Acrylic => 0.25f,
-                    _ => 0.45f
-                },
-                ["uChromatic"] = frame.ThemePreset switch
-                {
-                    NotchThemePreset.CandyGlass => 1.55f,
-                    NotchThemePreset.Glass => 1.05f,
-                    NotchThemePreset.Acrylic => 0.20f,
-                    _ => 0.45f
-                }
-            };
-            var children = new SKRuntimeEffectChildren(LiquidGlassOpticalEffect)
-            {
-                ["uSharp"] = sharpShader,
-                ["uSoft"] = softShader
-            };
+                _opticalSharpShader?.Dispose();
+                _opticalSoftShader?.Dispose();
+                _opticalSharpShader = _cachedOpticalSharp.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, LinearSampling, sharpMatrix);
+                _opticalSoftShader = _cachedOpticalSoft.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, LinearSampling, softMatrix);
+                _opticalShaderSharpSource = _cachedOpticalSharp;
+                _opticalShaderDest = destRect;
+                _opticalShader?.Dispose();
+                _opticalShader = null;
+            }
 
-            using var opticalShader = LiquidGlassOpticalEffect.ToShader(uniforms, children);
-            _shaderPaint.Shader = opticalShader;
+            float uRadius = Math.Clamp(frame.CornerRadius, 0f, MathF.Min(rect.Width, rect.Height) * 0.5f);
+            float uTopOpen = frame.Mode == IslandMode.Notch ? 1f : 0f;
+            float uBezelStr = frame.ThemePreset switch
+            {
+                NotchThemePreset.Glass => 1f,
+                NotchThemePreset.CandyGlass => 0.94f,
+                NotchThemePreset.Acrylic => 0.25f,
+                _ => 0.45f
+            };
+            float uChromatic = frame.ThemePreset switch
+            {
+                NotchThemePreset.CandyGlass => 1.55f,
+                NotchThemePreset.Glass => 1.05f,
+                NotchThemePreset.Acrylic => 0.20f,
+                _ => 0.45f
+            };
+            var uniformKey = (rect, uRadius, uTopOpen, fillet, uBezelStr, uChromatic);
+            if (_opticalShader is null || !_opticalShaderKey.Equals(uniformKey))
+            {
+                var uniforms = new SKRuntimeEffectUniforms(LiquidGlassOpticalEffect)
+                {
+                    ["uRect"] = new[] { rect.Left, rect.Top, rect.Right, rect.Bottom },
+                    ["uRadius"] = uRadius,
+                    ["uTopOpen"] = uTopOpen,
+                    ["uFillet"] = fillet,
+                    ["uBezelStr"] = uBezelStr,
+                    ["uChromatic"] = uChromatic
+                };
+                var children = new SKRuntimeEffectChildren(LiquidGlassOpticalEffect)
+                {
+                    ["uSharp"] = _opticalSharpShader,
+                    ["uSoft"] = _opticalSoftShader
+                };
+
+                _opticalShader?.Dispose();
+                _opticalShader = LiquidGlassOpticalEffect.ToShader(uniforms, children);
+                _opticalShaderKey = uniformKey;
+            }
+
+            _shaderPaint.Shader = _opticalShader;
             canvas.DrawPath(_pillPath, _shaderPaint);
             _shaderPaint.Shader = null;
             return;
@@ -1535,7 +1575,7 @@ public sealed partial class NotchRenderer : IDisposable
 
         if (frame.ThemePreset == NotchThemePreset.Rose)
         {
-            using var petal = new SKPath();
+            SKPath petal = _petalPath;
             for (int i = 0; i < 6; i++)
             {
                 float seed = i * 1.43f;
@@ -1559,7 +1599,7 @@ public sealed partial class NotchRenderer : IDisposable
 
         if (frame.ThemePreset == NotchThemePreset.Lavender)
         {
-            using var glint = new SKPath();
+            SKPath glint = _glintPath;
             for (int i = 0; i < 14; i++)
             {
                 float x = left + width * (0.06f + 0.88f * (i * 0.754877f % 1f));
@@ -1775,11 +1815,30 @@ public sealed partial class NotchRenderer : IDisposable
             }
         }
 
-        if (p > 0.25f)
+        float contentFloor = frame.IsCollapsing ? 0.50f : 0.30f;
+        if (p > contentFloor)
         {
-            float expandedAlpha = Math.Clamp((p - 0.25f) / 0.55f, 0f, 1f);
+            // Expand: content fades 0.30 -> 1.0 progress. Collapse: content fades 1.0 -> 0.50 so it is gone before the shell narrows.
+            float expandedAlpha = frame.IsCollapsing
+                ? Math.Clamp((p - 0.50f) / 0.50f, 0f, 1f)
+                : Math.Clamp((p - 0.30f) / 0.70f, 0f, 1f);
             bool isInteractive = p > 0.72f;
-            return DrawExpandedCard(canvas, rect, frame, media, expandedAlpha, isInteractive);
+
+            // Clip to the current animated shell before the bloom transform so the clip edge stays on the pill border.
+            canvas.Save();
+            canvas.ClipPath(_pillPath, SKClipOperation.Intersect, antialias: true);
+
+            // Scale-bloom 0.93 -> 1.00 coupled to the shell's spring progress so controls grow with the pill instead of popping in raw.
+            float bloomT = Math.Clamp((p - 0.25f) / 0.75f, 0f, 1f);
+            float bloom = 0.93f + 0.07f * (1f - (1f - bloomT) * (1f - bloomT) * (1f - bloomT));
+            canvas.Save();
+            canvas.Translate(rect.MidX, rect.MidY);
+            canvas.Scale(bloom, bloom);
+            canvas.Translate(-rect.MidX, -rect.MidY);
+            NotchHitLayout expandedLayout = DrawExpandedCard(canvas, rect, frame, media, expandedAlpha, isInteractive);
+            canvas.Restore();
+            canvas.Restore();
+            return expandedLayout;
         }
 
         return default;
@@ -2111,9 +2170,12 @@ public sealed partial class NotchRenderer : IDisposable
         SKRect tabMusicRect = default, tabControlsRect = default, tabNotificationsRect = default, tabWidgetsRect = default, tabClipboardRect = default, tabDeckRect = default;
         var dynamicHits = new List<NotchDynamicHit>(24);
         bool tabMoving = frame.TabTransitionProgress < 1f && frame.PreviousTab != frame.ActiveTab;
-        float tabEase = 1f - MathF.Pow(1f - Math.Clamp(frame.TabTransitionProgress, 0f, 1f), 3f);
+        float tabT = Math.Clamp(frame.TabTransitionProgress, 0f, 1f);
+        float tabEase = 1f - MathF.Pow(1f - tabT, 3f);
+        float dotEase = 1f - (1f + 9f * tabT) * MathF.Exp(-9f * tabT);
         SKRect activeTabRect = default, previousTabRect = default;
         SKColor activeTabAccent = frame.AccentColor;
+        int activeIndex = -1, previousIndex = -1;
 
         for (int i = 0; i < tabs.Count; i++)
         {
@@ -2128,10 +2190,12 @@ public sealed partial class NotchRenderer : IDisposable
             {
                 activeTabRect = r;
                 activeTabAccent = t.Accent;
+                activeIndex = i;
             }
             if (t.Tab == frame.PreviousTab)
             {
                 previousTabRect = r;
+                previousIndex = i;
             }
 
             switch (t.Tab)
@@ -2149,7 +2213,7 @@ public sealed partial class NotchRenderer : IDisposable
         if (tabMoving && activeTabRect != default)
         {
             float fromX = previousTabRect != default ? previousTabRect.MidX : activeTabRect.MidX;
-            float glideX = fromX + (activeTabRect.MidX - fromX) * tabEase;
+            float glideX = fromX + (activeTabRect.MidX - fromX) * dotEase;
             var glide = new SKRect(glideX - 1.4f, activeTabRect.Bottom - 2.2f, glideX + 1.4f, activeTabRect.Bottom + 0.6f);
             _dotPaint.Color = activeTabAccent.WithAlpha((byte)(255 * alphaFactor));
             canvas.DrawRoundRect(glide, 0.7f, 0.7f, _dotPaint);
@@ -2178,7 +2242,7 @@ public sealed partial class NotchRenderer : IDisposable
             return layout with { DynamicHits = merged, TabClipboard = clipRect, TabDeck = deckRect };
         }
 
-        NotchHitLayout DispatchActiveTabBody()
+        NotchHitLayout DispatchActiveTabBody(NotchRenderFrame frame)
         {
             if (frame.ActiveTab == NotchTab.Web)
             {
@@ -2293,14 +2357,30 @@ public sealed partial class NotchRenderer : IDisposable
 
         if (!tabMoving)
         {
-            return DispatchActiveTabBody();
+            return DispatchActiveTabBody(frame);
         }
 
+        // 240ms cross-fade: the outgoing body slides away and fades out while the incoming body glides in from the tab-index direction.
+        const float tabGlidePx = 12f;
+        float glideDir = activeIndex >= 0 && previousIndex >= 0
+            ? MathF.Sign(activeIndex - previousIndex)
+            : MathF.Sign((int)frame.ActiveTab - (int)frame.PreviousTab);
+        int hitMark = dynamicHits.Count;
+
         canvas.Save();
-        canvas.Translate(0f, (1f - tabEase) * 6f);
+        canvas.Translate(-glideDir * tabEase * tabGlidePx, 0f);
+        _transitionLayerPaint.Color = new SKColor(255, 255, 255, (byte)(255 * (1f - tabEase)));
+        canvas.SaveLayer(_transitionLayerPaint);
+        DispatchActiveTabBody(frame with { ActiveTab = frame.PreviousTab });
+        canvas.Restore();
+        canvas.Restore();
+        dynamicHits.RemoveRange(hitMark, dynamicHits.Count - hitMark);
+
+        canvas.Save();
+        canvas.Translate(glideDir * (1f - tabEase) * tabGlidePx, 0f);
         _transitionLayerPaint.Color = new SKColor(255, 255, 255, (byte)(255 * tabEase));
         canvas.SaveLayer(_transitionLayerPaint);
-        NotchHitLayout tabLayout = DispatchActiveTabBody();
+        NotchHitLayout tabLayout = DispatchActiveTabBody(frame);
         canvas.Restore();
         canvas.Restore();
         return tabLayout;
@@ -3953,15 +4033,14 @@ public sealed partial class NotchRenderer : IDisposable
             case ControlBadgeKind.Focus:
             {
                 // macOS Control Center Focus glyph: exact geometric crescent moon (circle minus circle)
-                using var outer = new SKPath();
-                using var cut = new SKPath();
-                outer.AddCircle(cx, cy, 4.35f);
-                cut.AddCircle(cx + 2.15f, cy - 1.55f, 3.65f);
-                using var crescent = outer.Op(cut, SKPathOp.Difference);
-                if (crescent is not null)
-                {
-                    canvas.DrawPath(crescent, _iconPaint);
-                }
+                _badgeOuterPath.Reset();
+                _badgeCutPath.Reset();
+                _badgeOuterPath.AddCircle(cx, cy, 4.35f);
+                _badgeCutPath.AddCircle(cx + 2.15f, cy - 1.55f, 3.65f);
+                canvas.Save();
+                canvas.ClipPath(_badgeCutPath, SKClipOperation.Difference, antialias: true);
+                canvas.DrawPath(_badgeOuterPath, _iconPaint);
+                canvas.Restore();
                 break;
             }
 
@@ -4650,8 +4729,9 @@ public sealed partial class NotchRenderer : IDisposable
             _strokePaint.StrokeWidth = 1.65f;
             canvas.DrawCircle(ringCx, ringCy, ringR, _strokePaint);
 
-            using (var glyphPath = new SKPath())
             {
+                SKPath glyphPath = _ringGlyphPath;
+                glyphPath.Reset();
                 if (!disconnected)
                 {
                     glyphPath.MoveTo(ringCx - 3.3f, ringCy + 0.2f);
@@ -5495,9 +5575,8 @@ public sealed partial class NotchRenderer : IDisposable
             if (rawT < 1f)
             {
                 float ease = 1f - MathF.Pow(1f - rawT, 3f);
-                var rrect = new SKRoundRect(artRect, radius, radius);
                 _clipPath.Reset();
-                _clipPath.AddRoundRect(rrect);
+                _clipPath.AddRoundRect(artRect, radius, radius);
 
                 canvas.Save();
                 canvas.ClipPath(_clipPath, SKClipOperation.Intersect, antialias: true);
@@ -5520,7 +5599,7 @@ public sealed partial class NotchRenderer : IDisposable
                 _imagePaint.Color = SKColors.White;
 
                 _borderPaint.Color = new SKColor(255, 255, 255, (byte)(36 * alphaFactor));
-                canvas.DrawRoundRect(rrect, _borderPaint);
+                canvas.DrawRoundRect(artRect, radius, radius, _borderPaint);
                 return;
             }
 
@@ -5556,9 +5635,8 @@ public sealed partial class NotchRenderer : IDisposable
         SKColor accent,
         float alphaFactor)
     {
-        var rrect = new SKRoundRect(artRect, radius, radius);
         _clipPath.Reset();
-        _clipPath.AddRoundRect(rrect);
+        _clipPath.AddRoundRect(artRect, radius, radius);
 
         canvas.Save();
         canvas.ClipPath(_clipPath, SKClipOperation.Intersect, antialias: true);
@@ -5584,7 +5662,7 @@ public sealed partial class NotchRenderer : IDisposable
         canvas.Restore();
 
         _borderPaint.Color = new SKColor(255, 255, 255, (byte)(36 * alphaFactor));
-        canvas.DrawRoundRect(rrect, _borderPaint);
+        canvas.DrawRoundRect(artRect, radius, radius, _borderPaint);
     }
 
     private void DrawMiniVisualizer(
@@ -5802,6 +5880,11 @@ public sealed partial class NotchRenderer : IDisposable
         _prevCoverSnapshot = null;
         _currentCoverSource = null;
         _wavePath.Dispose();
+        _petalPath.Dispose();
+        _glintPath.Dispose();
+        _ringGlyphPath.Dispose();
+        _badgeOuterPath.Dispose();
+        _badgeCutPath.Dispose();
         _iconPath.Dispose();
         _clipPath.Dispose();
         _borderPath.Dispose();
@@ -5937,7 +6020,8 @@ public readonly record struct NotchRenderFrame(
     IReadOnlySet<string>? OpenWebHosts = null,
     string LyricsFontFamily = "",
     NotchTab PreviousTab = NotchTab.Music,
-    float TabTransitionProgress = 1f)
+    float TabTransitionProgress = 1f,
+    bool IsCollapsing = false)
 {
     public bool IsAlertBannerActive =>
         ExpandProgress < 0.25f &&

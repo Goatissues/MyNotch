@@ -19,5 +19,26 @@
     <SkipNamespace name="MyNotch.Models" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
     <SkipNamespace name="Windows.*" />
     <SkipType name="*COM*" />
+    <SkipType name="*POINT" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*RECT" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*MONITORINFOEX" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*WNDCLASSEX" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*CHANGEFILTERSTRUCT" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*TRACKMOUSEEVENT" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*DATA_BLOB" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*PROPVARIANT" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*PropertyKey" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*PropVariant" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*BITMAPINFO*" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*BITMAP" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*SIZE" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*SHFILEINFO" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*MARGINS" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*DispatcherQueueOptions" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*AudioVolumeNotificationData" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*INPUT" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*InputUnion" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*MOUSEINPUT" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="*KEYBDINPUT" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
   </Module>
 </Obfuscator>
