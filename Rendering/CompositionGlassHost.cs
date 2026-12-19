@@ -45,6 +45,7 @@ public sealed partial class CompositionGlassHost : IDisposable
     private SKBitmap _rimMaskBitmap;
     private readonly SKPaint _maskFillPaint = new() { IsAntialias = true, Style = SKPaintStyle.Fill, Color = SKColors.White };
     private readonly SKPaint _rimMaskPaint = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, Color = SKColors.White, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round };
+    private readonly SKMaskFilter _rimBlurFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 1.6f);
 
     private int _pixelWidth;
     private int _pixelHeight;
@@ -186,9 +187,12 @@ public sealed partial class CompositionGlassHost : IDisposable
     {
         float clampedOpacity = Math.Clamp(layerOpacity, 0f, 1f);
         bool showGlass = enabled && clampedOpacity > 0.01f;
-        _glassVisual.IsVisible = showGlass;
-        _rimVisual.IsVisible = showGlass && enableEdgeRefraction;
-        if (!showGlass) return;
+        if (!showGlass)
+        {
+            _glassVisual.IsVisible = false;
+            _rimVisual.IsVisible = false;
+            return;
+        }
 
         _glassVisual.Opacity = clampedOpacity;
         // Fade the razor-edge refraction gently at heavy blurs so it never sharpens over frosted glass
@@ -197,35 +201,39 @@ public sealed partial class CompositionGlassHost : IDisposable
         _glassEffectBrush.Properties.InsertScalar("GlassBlur.BlurAmount", Math.Clamp(blurPx, 0.8f, 34f));
 
         var key = (logicalRect.Left, logicalRect.Top, logicalRect.Width, logicalRect.Height, cornerRadius, filletRadius, dpiScale, isNotch, enableEdgeRefraction);
-        if (_lastMaskKey == key) return;
-        _lastMaskKey = key;
-
-        using (var c = new SKCanvas(_maskBitmap))
+        if (_lastMaskKey != key)
         {
-            c.Clear(SKColors.Transparent);
-            c.Scale(dpiScale, dpiScale);
-            c.DrawPath(pillPath, _maskFillPaint);
-            c.Flush();
-        }
-        UploadAndPresent(_maskSwapChain, _maskBitmap);
+            _lastMaskKey = key;
 
-        if (enableEdgeRefraction)
-        {
-            using var blur = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 1.6f);
-            _rimMaskPaint.StrokeWidth = 9f; // clipped to pillPath -> ~4.5px inner curved glass bevel
-            _rimMaskPaint.MaskFilter = blur;
-
-            using (var c = new SKCanvas(_rimMaskBitmap))
+            using (var c = new SKCanvas(_maskBitmap))
             {
                 c.Clear(SKColors.Transparent);
                 c.Scale(dpiScale, dpiScale);
-                c.ClipPath(pillPath, SKClipOperation.Intersect, antialias: true);
-                c.DrawPath(isNotch ? borderPath : pillPath, _rimMaskPaint);
+                c.DrawPath(pillPath, _maskFillPaint);
                 c.Flush();
             }
-            _rimMaskPaint.MaskFilter = null;
-            UploadAndPresent(_rimMaskSwapChain, _rimMaskBitmap);
+            UploadAndPresent(_maskSwapChain, _maskBitmap);
+
+            if (enableEdgeRefraction)
+            {
+                _rimMaskPaint.StrokeWidth = 9f; // clipped to pillPath -> ~4.5px inner curved glass bevel
+                _rimMaskPaint.MaskFilter = _rimBlurFilter;
+
+                using (var c = new SKCanvas(_rimMaskBitmap))
+                {
+                    c.Clear(SKColors.Transparent);
+                    c.Scale(dpiScale, dpiScale);
+                    c.ClipPath(pillPath, SKClipOperation.Intersect, antialias: true);
+                    c.DrawPath(isNotch ? borderPath : pillPath, _rimMaskPaint);
+                    c.Flush();
+                }
+                _rimMaskPaint.MaskFilter = null;
+                UploadAndPresent(_rimMaskSwapChain, _rimMaskBitmap);
+            }
         }
+
+        _glassVisual.IsVisible = true;
+        _rimVisual.IsVisible = enableEdgeRefraction;
     }
 
     private void UploadAndPresent(IDXGISwapChain1 swapChain, SKBitmap bitmap)
@@ -637,6 +645,7 @@ public sealed partial class CompositionGlassHost : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _rimBlurFilter.Dispose();
         _rimMaskPaint.Dispose();
         _maskFillPaint.Dispose();
         _rimMaskBitmap.Dispose();

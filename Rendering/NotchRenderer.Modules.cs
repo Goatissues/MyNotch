@@ -1492,12 +1492,36 @@ public sealed partial class NotchRenderer
 
         string headerTitle = calls.MicInUse ? calls.ActiveMicApp : "Audio & Calls";
         _textPaint.Color = frame.TextColor.WithAlpha(a);
-        canvas.DrawText(FitTextWithEllipsis(headerTitle, _compactFont, body.Right - rightL - 62f), rightL, body.Top + 13f, SKTextAlign.Left, _compactFont, _textPaint);
+        canvas.DrawText(
+            FitTextWithEllipsis(headerTitle, _compactFont, MathF.Max(48f, body.Right - rightL - (calls.MicInUse ? 96f : 62f))),
+            rightL,
+            body.Top + 13f,
+            SKTextAlign.Left,
+            _compactFont,
+            _textPaint);
+
+        string statusWord = calls.MicInUse
+            ? (calls.IsMicMuted ? "Muted" : "Live")
+            : (calls.IsMicMuted ? "Muted" : (micLvl > 0.05f ? "Voice" : "Ready"));
+        float statusWordW = _smallFont.MeasureText(statusWord);
+        float statusTextY = body.Top + 13f;
+        float dotCx = body.Right - statusWordW - 7f;
+        float dotCy = body.Top + 9.2f;
+
+        if (calls.MicInUse && !calls.IsMicMuted)
+        {
+            _dotPaint.Color = micCol.WithAlpha((byte)(65 * alphaFactor));
+            canvas.DrawCircle(dotCx, dotCy, 4.6f, _dotPaint);
+        }
+        _dotPaint.Color = micCol.WithAlpha((byte)(240 * alphaFactor));
+        canvas.DrawCircle(dotCx, dotCy, 2.7f, _dotPaint);
+
         _textPaint.Color = micCol.WithAlpha((byte)(235 * alphaFactor));
-        string headerStatus = calls.MicInUse
-            ? $"{FormatTime(calls.CallElapsed)}  ● Live"
-            : (calls.IsMicMuted ? "● Muted" : (micLvl > 0.05f ? "● Voice" : "● Ready"));
-        canvas.DrawText(headerStatus, body.Right, body.Top + 13f, SKTextAlign.Right, _smallFont, _textPaint);
+        canvas.DrawText(statusWord, body.Right, statusTextY, SKTextAlign.Right, _smallFont, _textPaint);
+        if (calls.MicInUse)
+        {
+            canvas.DrawText(FormatTime(calls.CallElapsed), dotCx - 8f, statusTextY, SKTextAlign.Right, _smallFont, _textPaint);
+        }
 
         float rowsTop = body.Top + 22f;
         var outRow = new SKRect(rightL, rowsTop, body.Right, rowsTop + rowH);

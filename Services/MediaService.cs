@@ -1,4 +1,5 @@
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows.Threading;
@@ -28,9 +29,14 @@ public sealed class MediaService : IDisposable
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _currentSession;
 
+    private const byte VkMediaPlayPause = 0xB3;
+    private const uint KeyEventFExtendedKey = 0x0001;
+    private const uint KeyEventFKeyUp = 0x0002;
+
     private string _lastArtKey = string.Empty;
     private string _lastThumbSig = string.Empty;
     private int _artVersion;
+    private int _toggleInFlight;
     private CancellationTokenSource? _artCts;
     private SKImage? _cachedAlbumArt;
     private SKColor? _cachedAmbientColor;
@@ -165,18 +171,18 @@ public sealed class MediaService : IDisposable
 
             if (_currentSession is not null)
             {
-                _currentSession.MediaPropertiesChanged -= OnSessionChanged;
-                _currentSession.PlaybackInfoChanged -= OnSessionChanged;
-                _currentSession.TimelinePropertiesChanged -= OnSessionChanged;
+                _currentSession.MediaPropertiesChanged -= OnMediaPropertiesChanged;
+                _currentSession.PlaybackInfoChanged -= OnPlaybackOrTimelineChanged;
+                _currentSession.TimelinePropertiesChanged -= OnPlaybackOrTimelineChanged;
             }
 
             _currentSession = session;
 
             if (_currentSession is not null)
             {
-                _currentSession.MediaPropertiesChanged += OnSessionChanged;
-                _currentSession.PlaybackInfoChanged += OnSessionChanged;
-                _currentSession.TimelinePropertiesChanged += OnSessionChanged;
+                _currentSession.MediaPropertiesChanged += OnMediaPropertiesChanged;
+                _currentSession.PlaybackInfoChanged += OnPlaybackOrTimelineChanged;
+                _currentSession.TimelinePropertiesChanged += OnPlaybackOrTimelineChanged;
             }
         }
     }
@@ -189,11 +195,92 @@ public sealed class MediaService : IDisposable
         }
     }
 
-    private void OnSessionChanged(GlobalSystemMediaTransportControlsSession sender, object args)
+    private void OnMediaPropertiesChanged(GlobalSystemMediaTransportControlsSession sender, object args)
     {
         if (!_disposed)
         {
             _ = RefreshStateAsync();
+        }
+    }
+
+    private void OnPlaybackOrTimelineChanged(GlobalSystemMediaTransportControlsSession sender, object args)
+    {
+        if (_disposed || !ReferenceEquals(sender, GetCurrentSession()))
+        {
+            return;
+        }
+
+        if (!RefreshPlaybackAndTimelineFast(sender))
+        {
+            _ = RefreshStateAsync();
+        }
+    }
+
+    /// <summary>Fast synchronous sync for Play/Pause and timeline updates without blocking on thumbnail stream I/O.</summary>
+    private bool RefreshPlaybackAndTimelineFast(GlobalSystemMediaTransportControlsSession session)
+    {
+        if (_disposed || !ReferenceEquals(session, GetCurrentSession()))
+        {
+            return false;
+        }
+
+        MediaState prev = CurrentState;
+        if (!prev.HasSession || string.IsNullOrEmpty(prev.Title))
+        {
+            return false;
+        }
+
+        try
+        {            var playback = session.GetPlaybackInfo();
+            var timeline = session.GetTimelineProperties();
+            if (playback is null)
+            {
+                return false;
+            }
+
+            TimeSpan duration = timeline.EndTime > timeline.StartTime
+                ? timeline.EndTime - timeline.StartTime
+                : timeline.EndTime;
+            if (duration <= TimeSpan.Zero)
+            {
+                duration = prev.Duration;
+            }
+
+            TimeSpan position = timeline.Position - timeline.StartTime;
+            if (position < TimeSpan.Zero)
+            {
+                position = TimeSpan.Zero;
+            }
+
+            var controls = playback.Controls;
+            bool isPlaying = playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+            bool canPlayPause = controls is not null && (controls.IsPlayPauseToggleEnabled || controls.IsPauseEnabled || controls.IsPlayEnabled);
+
+            var updated = new MediaState
+            {
+                HasSession = true,
+                IsPlaying = isPlaying,
+                Title = prev.Title,
+                Artist = prev.Artist,
+                AlbumTitle = prev.AlbumTitle,
+                SourceApp = prev.SourceApp,
+                Position = position,
+                Duration = duration,
+                LastUpdatedUtc = timeline.LastUpdatedTime == default ? DateTimeOffset.UtcNow : timeline.LastUpdatedTime,
+                CanPlayPause = canPlayPause,
+                CanNext = controls?.IsNextEnabled ?? prev.CanNext,
+                CanPrevious = controls?.IsPreviousEnabled ?? prev.CanPrevious,
+                CanSeek = (controls?.IsPlaybackPositionEnabled ?? false) && duration > TimeSpan.Zero,
+                AlbumArt = prev.AlbumArt,
+                AmbientColor = prev.AmbientColor
+            };
+
+            PublishState(updated);
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -303,6 +390,10 @@ public sealed class MediaService : IDisposable
                 }
             }
 
+            // Re-read playback & timeline AFTER async thumbnail I/O so rapid Play/Pause flips are never overwritten by stale state.
+            playback = session.GetPlaybackInfo();
+            timeline = session.GetTimelineProperties();
+
             TimeSpan duration = timeline.EndTime > timeline.StartTime
                 ? timeline.EndTime - timeline.StartTime
                 : timeline.EndTime;
@@ -326,7 +417,7 @@ public sealed class MediaService : IDisposable
                 Position = position,
                 Duration = duration,
                 LastUpdatedUtc = timeline.LastUpdatedTime == default ? DateTimeOffset.UtcNow : timeline.LastUpdatedTime,
-                CanPlayPause = controls.IsPlayPauseToggleEnabled || (isPlaying ? controls.IsPauseEnabled : controls.IsPlayEnabled),
+                CanPlayPause = controls.IsPlayPauseToggleEnabled || controls.IsPauseEnabled || controls.IsPlayEnabled,
                 CanNext = controls.IsNextEnabled,
                 CanPrevious = controls.IsPreviousEnabled,
                 CanSeek = controls.IsPlaybackPositionEnabled && duration > TimeSpan.Zero,
@@ -344,33 +435,214 @@ public sealed class MediaService : IDisposable
 
     public async Task TogglePlayPauseAsync()
     {
-        var session = GetCurrentSession();
-        if (session is null)
+        if (_disposed || Interlocked.CompareExchange(ref _toggleInFlight, 1, 0) != 0)
         {
             return;
         }
 
         try
         {
+            var session = GetCurrentSession();
+            if ((session is null || session.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Closed) && _manager is not null)
+            {
+                session = SelectBestAllowedSession(_manager);
+                AttachSession(session);
+            }
+
+            if (session is null)
+            {
+                SendMediaKey(VkMediaPlayPause);
+                return;
+            }
+
             var playback = session.GetPlaybackInfo();
-            if (playback.Controls.IsPlayPauseToggleEnabled)
+            if (playback is null)
             {
-                await session.TryTogglePlayPauseAsync();
+                SendMediaKey(VkMediaPlayPause);
+                return;
             }
-            else if (playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing && playback.Controls.IsPauseEnabled)
+
+            var statusBefore = playback.PlaybackStatus;
+            var controls = playback.Controls;
+            bool isPlaying = statusBefore == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+            bool handled = false;
+            bool timedOut = false;
+
+            // 1. Try explicit WinRT SMTC Pause/Play first (with timeout guard so a stalled browser session never deadlocks _toggleInFlight).
+            if (isPlaying)
             {
-                await session.TryPauseAsync();
+                if (controls?.IsPauseEnabled == true)
+                {
+                    (bool completed, bool ok) = await TrySmtcCommandAsync(async () => await session.TryPauseAsync(), 1000).ConfigureAwait(false);
+                    timedOut |= !completed;
+                    handled = ok;
+                }
+                if (!handled && !timedOut && (controls is null || controls.IsPlayPauseToggleEnabled))
+                {
+                    (bool completed, bool ok) = await TrySmtcCommandAsync(async () => await session.TryTogglePlayPauseAsync(), 1000).ConfigureAwait(false);
+                    timedOut |= !completed;
+                    handled = ok;
+                }
             }
-            else if (playback.Controls.IsPlayEnabled)
+            else
             {
-                await session.TryPlayAsync();
+                if (controls?.IsPlayEnabled == true)
+                {
+                    (bool completed, bool ok) = await TrySmtcCommandAsync(async () => await session.TryPlayAsync(), 1000).ConfigureAwait(false);
+                    timedOut |= !completed;
+                    handled = ok;
+                }
+                if (!handled && !timedOut && (controls is null || controls.IsPlayPauseToggleEnabled))
+                {
+                    (bool completed, bool ok) = await TrySmtcCommandAsync(async () => await session.TryTogglePlayPauseAsync(), 1000).ConfigureAwait(false);
+                    timedOut |= !completed;
+                    handled = ok;
+                }
+            }
+
+            if (_disposed)
+            {
+                return;
+            }
+
+            // 2. Poll for the actual SMTC PlaybackStatus flip instead of blindly firing VK_MEDIA_PLAY_PAUSE at 150ms
+            //    (Chromium/YouTube under recording load can take 200-500ms to echo Paused/Playing; firing a keystroke early cancels the toggle).
+            int waitBudgetMs = handled ? 650 : 220;
+            bool flipped = !timedOut && await WaitForPlaybackStatusFlipAsync(session, statusBefore, waitBudgetMs).ConfigureAwait(false);
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (!flipped)
+            {
+                // 3. Hardware media key fallback (SendInput + scan code) only when SMTC genuinely did not flip state.
+                SendMediaKey(VkMediaPlayPause);
+                await WaitForPlaybackStatusFlipAsync(session, statusBefore, 350).ConfigureAwait(false);
+            }
+
+            if (!_disposed && ReferenceEquals(session, GetCurrentSession()))
+            {
+                RefreshPlaybackAndTimelineFast(session);
             }
         }
         catch (Exception ex)
         {
             AppLog.Write("Toggle media playback", ex);
+            SendMediaKey(VkMediaPlayPause);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _toggleInFlight, 0);
         }
     }
+
+    private static async Task<(bool Completed, bool Handled)> TrySmtcCommandAsync(Func<Task<bool>> action, int timeoutMs)
+    {
+        Task<bool> op = Task.Run(action);
+        Task finished = await Task.WhenAny(op, Task.Delay(timeoutMs)).ConfigureAwait(false);
+        if (!ReferenceEquals(finished, op))
+        {
+            _ = op.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            return (false, false);
+        }
+        return (true, await op.ConfigureAwait(false));
+    }
+
+    private async Task<bool> WaitForPlaybackStatusFlipAsync(
+        GlobalSystemMediaTransportControlsSession session,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus statusBefore,
+        int maxWaitMs)
+    {
+        const int stepMs = 50;
+        for (int elapsed = 0; elapsed < maxWaitMs; elapsed += stepMs)
+        {
+            if (_disposed)
+            {
+                return true;
+            }
+
+            var currentStatus = session.GetPlaybackInfo()?.PlaybackStatus;
+            if (currentStatus is not null &&
+                (currentStatus.Value != statusBefore ||
+                 currentStatus.Value == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Changing))
+            {
+                return true;
+            }
+
+            await Task.Delay(stepMs).ConfigureAwait(false);
+        }
+
+        var finalStatus = session.GetPlaybackInfo()?.PlaybackStatus;
+        return finalStatus is not null &&
+               (finalStatus.Value != statusBefore ||
+                finalStatus.Value == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Changing);
+    }
+
+    private static void SendMediaKey(byte vk)
+    {
+        ushort scan = (ushort)MapVirtualKey(vk, 0);
+        var inputs = new NativeInput[2];
+        inputs[0].type = 1; // INPUT_KEYBOARD
+        inputs[0].u.ki = new NativeKeybdInput { wVk = vk, wScan = scan, dwFlags = KeyEventFExtendedKey };
+        inputs[1].type = 1; // INPUT_KEYBOARD
+        inputs[1].u.ki = new NativeKeybdInput { wVk = vk, wScan = scan, dwFlags = KeyEventFExtendedKey | KeyEventFKeyUp };
+
+        uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeInput>());
+        if (sent == 0)
+        {
+            keybd_event(vk, (byte)scan, KeyEventFExtendedKey, 0);
+            keybd_event(vk, (byte)scan, KeyEventFExtendedKey | KeyEventFKeyUp, 0);
+        }
+    }
+
+    [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeInput
+    {
+        public uint type;
+        public NativeInputUnion u;
+    }
+
+    [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+    [StructLayout(LayoutKind.Explicit)]
+    private struct NativeInputUnion
+    {
+        [FieldOffset(0)] public NativeMouseInput mi;
+        [FieldOffset(0)] public NativeKeybdInput ki;
+    }
+
+    [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeMouseInput
+    {
+        public int dx;
+        public int dy;
+        public uint mouseData;
+        public uint dwFlags;
+        public uint time;
+        public nint dwExtraInfo;
+    }
+
+    [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeKeybdInput
+    {
+        public ushort wVk;
+        public ushort wScan;
+        public uint dwFlags;
+        public uint time;
+        public nint dwExtraInfo;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint nInputs, NativeInput[] pInputs, int cbSize);
+
+    [DllImport("user32.dll")]
+    private static extern uint MapVirtualKey(uint uCode, uint uMapType);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, nuint dwExtraInfo);
 
     public async Task NextAsync()
     {

@@ -299,10 +299,12 @@ public partial class App : Application
             ConfigStore.Save(_config);
             _notchWindow?.UpdateConfig(_config);
         };
+        _launcherService.UpdateRecordingQuality(_config.RecordingQualityPreset);
         _notchWindow.UpdateLauncherState(_launcherService.Current);
         _notchWindow.LaunchScreenshotRequested += () => _launcherService?.TakeScreenshot(_config.MonitorDeviceName);
         _notchWindow.LaunchSnipRequested += () => _launcherService?.TriggerSnip();
-        _notchWindow.LaunchRecordRequested += () => _launcherService?.ToggleRecording();
+        _notchWindow.LaunchRecordRequested += () => _launcherService?.ToggleRecording(_config.MonitorDeviceName);
+        _notchWindow.StopRecordingRequested += () => _launcherService?.StopScreenRecordingAndOpenFolder();
         _notchWindow.LaunchColorPickerRequested += () => _launcherService?.PickScreenColorAtCursor();
         _notchWindow.LaunchSlotRequested += idx => _launcherService?.ActivateSlot(idx);
         _notchWindow.LaunchSlotClearRequested += idx => _launcherService?.ClearSlot(idx);
@@ -395,7 +397,7 @@ public partial class App : Application
         _pcDeckService.VolumeMuteToggleRequested += () => _controlsService?.ToggleMute();
         _pcDeckService.MicMuteToggleRequested += () => _callsService?.ToggleMicMute();
         _pcDeckService.ScreenshotRequested += () => _launcherService?.TakeScreenshot(_config.MonitorDeviceName);
-        _pcDeckService.RecordToggleRequested += () => _launcherService?.ToggleRecording();
+        _pcDeckService.RecordToggleRequested += () => _launcherService?.ToggleRecording(_config.MonitorDeviceName);
         _pcDeckService.LaunchPinnedSlotRequested += idx => _launcherService?.ActivateSlot(idx);
         _pcDeckService.LaunchTaskbarAppRequested += key =>
         {
@@ -557,7 +559,10 @@ public partial class App : Application
         bool deckConnected = (_pcDeckService?.Current.ConnectedCount ?? 0) > 0;
         bool widgetsNet = _notchWindow.IsExpanded && _notchWindow.ActiveTab == NotchTab.Widgets;
         bool active = isGameStrip || needsStatusInExpanded || needsRestingTelemetry || deckConnected;
-        _systemStatusService.SetActive(active, includeNetwork: (isGameStrip && _config.GameStripShowNetwork) || deckConnected || widgetsNet);
+        _systemStatusService.SetActive(
+            active,
+            includeNetwork: (isGameStrip && _config.GameStripShowNetwork) || deckConnected || widgetsNet,
+            includeFps: isGameStrip && _config.GameStripShowFps);
     }
 
     private void SyncTaskbarAppService()
@@ -738,6 +743,7 @@ public partial class App : Application
         _clipboardService?.SetEnabled(_config.EnableClipboardModule);
         _agentsService?.UpdateConfig(_config.EnableLoopbackApi, _config.LoopbackApiPort);
         _launcherService?.UpdateSlots(_config.LauncherSlots);
+        _launcherService?.UpdateRecordingQuality(_config.RecordingQualityPreset);
         SyncTaskbarAppService();
         RefreshLyricsIfNeeded();
         SyncAuxiliaryServices();

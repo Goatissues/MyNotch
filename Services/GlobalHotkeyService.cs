@@ -24,6 +24,12 @@ public sealed class GlobalHotkeyService : IDisposable
     private readonly WndProcDelegate _wndProc;
     private readonly nint _hwnd;
     private bool _disposed;
+    private bool _hasApplied;
+    private bool _lastEnabled;
+    private string? _lastToggleCombo;
+    private string? _lastHideCombo;
+    private string? _lastPlayPauseCombo;
+    private string? _lastMuteMicCombo;
 
     public string LastRegistrationSummary { get; private set; } = "Active";
 
@@ -61,6 +67,28 @@ public sealed class GlobalHotkeyService : IDisposable
             return;
         }
 
+        string normToggle = (toggleCombo ?? string.Empty).Trim();
+        string normHide = (hideCombo ?? string.Empty).Trim();
+        string normPlayPause = (playPauseCombo ?? string.Empty).Trim();
+        string normMuteMic = (muteMicCombo ?? string.Empty).Trim();
+
+        if (_hasApplied &&
+            _lastEnabled == enabled &&
+            string.Equals(_lastToggleCombo, normToggle, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(_lastHideCombo, normHide, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(_lastPlayPauseCombo, normPlayPause, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(_lastMuteMicCombo, normMuteMic, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _hasApplied = true;
+        _lastEnabled = enabled;
+        _lastToggleCombo = normToggle;
+        _lastHideCombo = normHide;
+        _lastPlayPauseCombo = normPlayPause;
+        _lastMuteMicCombo = normMuteMic;
+
         UnregisterAll();
 
         if (!enabled)
@@ -70,10 +98,10 @@ public sealed class GlobalHotkeyService : IDisposable
         }
 
         var failures = new List<string>();
-        if (!TryRegister(ID_TOGGLE_ISLAND, toggleCombo)) failures.Add($"Toggle ({toggleCombo})");
-        if (!TryRegister(ID_HIDE_ISLAND, hideCombo)) failures.Add($"Hide ({hideCombo})");
-        if (!TryRegister(ID_PLAY_PAUSE, playPauseCombo)) failures.Add($"Play/Pause ({playPauseCombo})");
-        if (!TryRegister(ID_MUTE_MIC, muteMicCombo)) failures.Add($"Mic Mute ({muteMicCombo})");
+        if (!TryRegister(ID_TOGGLE_ISLAND, normToggle)) failures.Add($"Toggle ({normToggle})");
+        if (!TryRegister(ID_HIDE_ISLAND, normHide)) failures.Add($"Hide ({normHide})");
+        if (!TryRegister(ID_PLAY_PAUSE, normPlayPause)) failures.Add($"Play/Pause ({normPlayPause})");
+        if (!TryRegister(ID_MUTE_MIC, normMuteMic)) failures.Add($"Mic Mute ({normMuteMic})");
 
         LastRegistrationSummary = failures.Count == 0
             ? "All shortcuts active"

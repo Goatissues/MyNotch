@@ -782,6 +782,14 @@ public sealed class PcDeckService : IDisposable
             // Unauthenticated Step-1 QR entry: /p/<CODE>
             string remoteIp = (tcp.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "Wi-Fi";
 
+            // Reject cross-origin state-changing POST requests from untrusted browser origins.
+            if (method == "POST" && !IsSameOriginOrNoOrigin(headers))
+            {
+                await WriteHttpAsync(stream, "403 Forbidden", "application/json", "{\"error\":\"forbidden_origin\"}"u8.ToArray(), ct).ConfigureAwait(false);
+                tcp.Dispose();
+                return;
+            }
+
             if (path == "/logout" && method == "POST")
             {
                 await WriteHttpAsync(
@@ -947,7 +955,7 @@ public sealed class PcDeckService : IDisposable
                 string.Equals(upg, "websocket", StringComparison.OrdinalIgnoreCase) &&
                 headers.TryGetValue("Sec-WebSocket-Key", out string? wsKey))
             {
-                if (authDevice is null)
+                if (authDevice is null || !IsSameOriginOrNoOrigin(headers))
                 {
                     await WriteHttpAsync(stream, "403 Forbidden", "text/plain", "Unauthorized"u8.ToArray(), ct).ConfigureAwait(false);
                     tcp.Dispose();
@@ -1064,6 +1072,33 @@ public sealed class PcDeckService : IDisposable
 
     private readonly ConcurrentDictionary<string, ApprovedTokenEntry> _recentApprovedTokens = new(StringComparer.Ordinal);
 
+    private static bool IsSameOriginOrNoOrigin(Dictionary<string, string> headers)
+    {
+        if (!headers.TryGetValue("Origin", out string? origin) || string.IsNullOrWhiteSpace(origin))
+        {
+            return true;
+        }
+
+        if (!Uri.TryCreate(origin.Trim(), UriKind.Absolute, out Uri? originUri) ||
+            (originUri.Scheme != Uri.UriSchemeHttp && originUri.Scheme != Uri.UriSchemeHttps))
+        {
+            return false;
+        }
+
+        if (!headers.TryGetValue("Host", out string? hostHeader) || string.IsNullOrWhiteSpace(hostHeader))
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate($"{originUri.Scheme}://{hostHeader.Trim()}", UriKind.Absolute, out Uri? hostUri))
+        {
+            return false;
+        }
+
+        return string.Equals(originUri.Host, hostUri.Host, StringComparison.OrdinalIgnoreCase) &&
+               originUri.Port == hostUri.Port;
+    }
+
     private bool IsValidPairCode(string code)
     {
         string normalized = new(code.Where(char.IsDigit).ToArray());
@@ -1071,7 +1106,7 @@ public sealed class PcDeckService : IDisposable
         {
             return !string.IsNullOrEmpty(_pairCode) &&
                    DateTime.UtcNow <= _pairCodeExpiresUtc &&
-                   string.Equals(normalized, _pairCode, StringComparison.Ordinal);
+                   ConstantTimeStringEquals(normalized, _pairCode);
         }
     }
 

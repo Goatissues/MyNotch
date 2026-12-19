@@ -908,15 +908,85 @@ public sealed class AgentsLoopbackService : IDisposable
         }
     }
 
+    private const int MaxRequestBodyBytes = 65_536;
+
+    private static bool IsTrustedLoopbackRequest(HttpListenerRequest req)
+    {
+        string? hostHeader = req.Headers["Host"];
+        if (!string.IsNullOrWhiteSpace(hostHeader))
+        {
+            if (!Uri.TryCreate($"http://{hostHeader.Trim()}", UriKind.Absolute, out Uri? hostUri) ||
+                !IsLoopbackHostName(hostUri.Host))
+            {
+                return false;
+            }
+        }
+
+        string? originHeader = req.Headers["Origin"];
+        if (!string.IsNullOrWhiteSpace(originHeader))
+        {
+            if (!Uri.TryCreate(originHeader.Trim(), UriKind.Absolute, out Uri? originUri) ||
+                !IsLoopbackHostName(originUri.Host))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsLoopbackHostName(string host) =>
+        string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(host, "::1", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(host, "[::1]", StringComparison.OrdinalIgnoreCase);
+
+    private static async Task<(bool TooLarge, string Body)> ReadBoundedBodyAsync(Stream stream, int maxBytes)
+    {
+        using var ms = new MemoryStream();
+        byte[] buffer = new byte[4096];
+        int total = 0;
+        int read;
+        while ((read = await stream.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false)) > 0)
+        {
+            total += read;
+            if (total > maxBytes)
+            {
+                return (true, string.Empty);
+            }
+            ms.Write(buffer, 0, read);
+        }
+
+        return (false, Encoding.UTF8.GetString(ms.ToArray()));
+    }
+
     private async Task HandleRequestAsync(HttpListenerContext ctx)
     {
         try
         {
+            if (!IsTrustedLoopbackRequest(ctx.Request))
+            {
+                ctx.Response.StatusCode = 403;
+                byte[] denied = Encoding.UTF8.GetBytes("{\"error\":\"forbidden\"}");
+                ctx.Response.ContentType = "application/json";
+                await ctx.Response.OutputStream.WriteAsync(denied).ConfigureAwait(false);
+                ctx.Response.Close();
+                return;
+            }
+
             string path = (ctx.Request.Url?.AbsolutePath ?? "/").TrimEnd('/');
             string method = ctx.Request.HttpMethod ?? "GET";
             string? sourceHint = ctx.Request.QueryString?["source"];
-            using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
-            string body = await reader.ReadToEndAsync().ConfigureAwait(false);
+            (bool tooLarge, string body) = await ReadBoundedBodyAsync(ctx.Request.InputStream, MaxRequestBodyBytes).ConfigureAwait(false);
+            if (tooLarge)
+            {
+                ctx.Response.StatusCode = 413;
+                byte[] err = Encoding.UTF8.GetBytes("{\"error\":\"payload_too_large\"}");
+                ctx.Response.ContentType = "application/json";
+                await ctx.Response.OutputStream.WriteAsync(err).ConfigureAwait(false);
+                ctx.Response.Close();
+                return;
+            }
 
             if (path.Equals("/notify", StringComparison.OrdinalIgnoreCase))
             {

@@ -351,6 +351,16 @@ public sealed partial class NotchRenderer : IDisposable
     private SKTypeface _regularTypeface = null!;
     private SKTypeface? _emojiTypeface;
     private SKFont _compactFont = null!;
+    private readonly SKPaint _recFillPaint = new() { IsAntialias = true, Style = SKPaintStyle.Fill };
+    private readonly SKPaint _recStrokePaint = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1f };
+    private readonly SKPaint _recDotPaint = new() { IsAntialias = true, Style = SKPaintStyle.Fill };
+    private readonly SKPaint _recTextPaint = new() { IsAntialias = true, Style = SKPaintStyle.Fill };
+    private readonly SKFont _recFont = new(
+        SKTypeface.FromFamilyName("Segoe UI Variable", new SKFontStyle(SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright)) ?? SKTypeface.Default,
+        11f);
+
+    /// <summary>Live Stop target for the recording capsule (collapsed pill or top-edge bar). Empty when not applicable.</summary>
+    public SKRect CollapsedStopRecordRect { get; private set; } = SKRect.Empty;
     private SKFont _headerFont = null!;
     private SKFont _notifTitleFont = null!;
     private readonly Dictionary<string, SKPath> _lucidePathCache = new(StringComparer.Ordinal);
@@ -400,6 +410,10 @@ public sealed partial class NotchRenderer : IDisposable
     private readonly SKPath _ringGlyphPath = new();
     private readonly SKPath _badgeOuterPath = new();
     private readonly SKPath _badgeCutPath = new();
+    private readonly SKPath _gameSparkLinePath = new();
+    private readonly SKPath _gameSparkAreaPath = new();
+    private readonly SKPaint _gameSparkPaint = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round, StrokeWidth = 1.45f };
+    private readonly SKPaint _gameRingPaint = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round, StrokeWidth = 2.2f };
 
     private SKImage? _lastAlbumArtSource;
     private SKImage? _cachedAlbumArtBackdrop;
@@ -643,6 +657,7 @@ public sealed partial class NotchRenderer : IDisposable
     public NotchHitLayout Render(NotchRenderFrame frame)
     {
         EnsureFonts(frame.FontFamily, frame.MusicScale, frame.LyricsFontFamily);
+        CollapsedStopRecordRect = SKRect.Empty;
 
         using var canvas = new SKCanvas(_bitmap);
         canvas.Clear(SKColors.Transparent);
@@ -676,7 +691,7 @@ public sealed partial class NotchRenderer : IDisposable
                 borderPath: _borderPath,
                 logicalRect: rect,
                 cornerRadius: frame.CornerRadius,
-                filletRadius: 0f,
+                filletRadius: activeFillet,
                 dpiScale: frame.DpiScale,
                 isNotch: frame.Mode == IslandMode.Notch);
 
@@ -944,7 +959,7 @@ public sealed partial class NotchRenderer : IDisposable
 
     private void DrawAlbumArtBackdrop(SKCanvas canvas, SKRect rect, float fillet, NotchRenderFrame frame)
     {
-        if (!frame.AmbientAlbumArt || !frame.Media.HasSession || frame.Media.AlbumArt is not SKImage albumArt)
+        if (!frame.AmbientAlbumArt || !frame.Media.HasSession || frame.Media.AlbumArt is not SKImage albumArt || frame.IsAlertBannerActive || frame.HudPopup.IsActive || frame.Launcher.IsRecording)
         {
             return;
         }
@@ -1069,22 +1084,76 @@ public sealed partial class NotchRenderer : IDisposable
         _swapChain.Present(0, PresentFlags.None);
     }
 
+    private const float GameStripPadX = 14f;
+    private const float GameStripDivGap = 14f;
+    private const float GameStripSparkW = 30f;
+    private const float GameStripSparkH = 12f;
+
+    public static float MeasureGameStripWidth(
+        bool showFps,
+        bool showGpu,
+        bool hasGpuLoad,
+        bool hasGpuTemp,
+        bool showVisuals,
+        bool showNetwork,
+        bool showClock)
+    {
+        bool hasGpu = showGpu && (hasGpuLoad || hasGpuTemp);
+        float width = GameStripPadX * 2f;
+        int modules = 0;
+
+        if (showFps)
+        {
+            width += 50f + (showVisuals ? 6f + GameStripSparkW : 0f);
+            modules++;
+        }
+
+        // CPU (always shown)
+        width += 55f + (showVisuals ? 6f + GameStripSparkW : 0f);
+        modules++;
+
+        if (hasGpu)
+        {
+            float gpuTextW = (hasGpuLoad && hasGpuTemp) ? 88f : 56f;
+            width += gpuTextW + (showVisuals ? 6f + GameStripSparkW : 0f);
+            modules++;
+        }
+
+        // RAM (always shown)
+        width += 58f + (showVisuals ? 6f + 16f : 0f);
+        modules++;
+
+        if (showNetwork)
+        {
+            width += 52f;
+            modules++;
+        }
+
+        if (showClock)
+        {
+            width += 38f;
+            modules++;
+        }
+
+        if (modules > 1)
+        {
+            width += (modules - 1) * GameStripDivGap;
+        }
+
+        return MathF.Ceiling(width);
+    }
+
     private void DrawGameStrip(SKCanvas canvas, SKRect rect, NotchRenderFrame frame, bool usingLiveGpuGlass)
     {
-        if (frame.GameStripBackground == GameStripBackground.Glass)
+        bool isGlassShell = frame.GameStripBackground == GameStripBackground.Glass;
+        bool isLightSurface = isGlassShell && NotchThemes.IsLightTheme(frame.BackgroundColor);
+
+        if (isGlassShell)
         {
             canvas.Save();
             canvas.ClipPath(_pillPath, SKClipOperation.Intersect, antialias: true);
-            if (usingLiveGpuGlass)
-            {
-                _fillPaint.Color = frame.BackgroundColor;
-                canvas.DrawPath(_pillPath, _fillPaint);
-            }
-            if (!usingLiveGpuGlass)
-            {
-                _fillPaint.Color = frame.BackgroundColor;
-                canvas.DrawPath(_pillPath, _fillPaint);
-            }
+            _fillPaint.Color = frame.BackgroundColor;
+            canvas.DrawPath(_pillPath, _fillPaint);
             DrawSurfaceOverlays(canvas, rect, frame);
             canvas.Restore();
 
@@ -1093,76 +1162,343 @@ public sealed partial class NotchRenderer : IDisposable
         }
         else
         {
-            // Numbers-only transparent strip: soft readability pill shadow behind crisp text
-            _chipBgPaint.Color = new SKColor(0, 0, 0, 115);
-            canvas.DrawRoundRect(new SKRect(rect.Left + 4f, rect.Top + 2f, rect.Right - 4f, rect.Bottom - 2f), 11f, 11f, _chipBgPaint);
+            // Numbers-only mode: soft borderless readability scrim that keeps sparklines & text legible over any game scene
+            _chipBgPaint.Color = new SKColor(8, 10, 14, 132);
+            canvas.DrawRoundRect(new SKRect(rect.Left + 2f, rect.Top + 1f, rect.Right - 2f, rect.Bottom - 1f), frame.CornerRadius, frame.CornerRadius, _chipBgPaint);
         }
 
-        float x = rect.Left + 14f;
+        // Surface-adaptive ink and telemetry accents (high contrast on both dark glass/OLED and FrostLight surfaces)
+        SKColor ink = isGlassShell ? frame.TextColor : new SKColor(246, 248, 252, 255);
+        SKColor labelColor = ink.WithAlpha(isLightSurface ? (byte)168 : (byte)152);
+        SKColor valueColor = ink.WithAlpha(248);
+        SKColor dividerColor = ink.WithAlpha(isLightSurface ? (byte)44 : (byte)34);
+
+        SKColor emerald = isLightSurface ? new SKColor(5, 150, 105) : new SKColor(52, 211, 153);
+        SKColor cyan = isLightSurface ? new SKColor(2, 132, 199) : new SKColor(56, 189, 248);
+        SKColor amber = isLightSurface ? new SKColor(217, 119, 6) : new SKColor(251, 191, 36);
+        SKColor crimson = isLightSurface ? new SKColor(220, 38, 38) : new SKColor(248, 113, 113);
+
+        bool showVisuals = frame.GameStripShowUsageBars;
+        bool hasGpuLoad = frame.Status.GpuPercent.HasValue;
+        bool hasGpuTemp = frame.Status.GpuTempC.HasValue;
+        bool showGpu = frame.GameStripShowGpu && (hasGpuLoad || hasGpuTemp);
+
         float midY = rect.MidY;
-        float textY = midY + 3.8f;
+        float textY = midY + 4.1f;
+        float x = rect.Left + GameStripPadX;
+        bool needDivider = false;
 
-        // CPU %
-        _textPaint.Color = frame.TextColor.WithAlpha(165);
+        canvas.Save();
+        if (isGlassShell)
+        {
+            canvas.ClipPath(_pillPath, SKClipOperation.Intersect, antialias: true);
+        }
+        else
+        {
+            canvas.ClipRect(rect);
+        }
+
+        // 1. FPS hero module (left anchor)
+        if (frame.GameStripShowFps)
+        {
+            int? fps = frame.Status.Fps;
+            SKColor fpsColor = fps is null
+                ? labelColor
+                : fps.Value >= 60 ? emerald : fps.Value >= 35 ? amber : crimson;
+
+            string fpsVal = fps is int f ? f.ToString() : "--";
+            _textPaint.Color = fps.HasValue ? valueColor : labelColor;
+            canvas.DrawText(fpsVal, x, textY, SKTextAlign.Left, _compactFont, _textPaint);
+            float valW = _compactFont.MeasureText(fpsVal);
+
+            _textPaint.Color = fpsColor;
+            canvas.DrawText("FPS", x + MathF.Max(22f, valW + 3.5f), textY, SKTextAlign.Left, _smallMediumFont, _textPaint);
+            x += 50f;
+
+            if (showVisuals)
+            {
+                x += 6f;
+                float fpsMax = 144f;
+                if (frame.Status.FpsHistory is { Length: > 0 } hist)
+                {
+                    for (int i = 0; i < hist.Length; i++)
+                    {
+                        if (hist[i] > fpsMax) fpsMax = hist[i];
+                    }
+                }
+                DrawGameStripSparkline(canvas, x, midY, GameStripSparkW, GameStripSparkH, frame.Status.FpsHistory, fps ?? 0f, fpsMax, fpsColor, fpsColor, isLightSurface);
+                x += GameStripSparkW;
+            }
+
+            needDivider = true;
+        }
+
+        // 2. CPU module
+        if (needDivider)
+        {
+            DrawGameStripDivider(canvas, x + GameStripDivGap * 0.5f, midY, dividerColor);
+            x += GameStripDivGap;
+        }
+        _textPaint.Color = labelColor;
         canvas.DrawText("CPU", x, textY, SKTextAlign.Left, _smallFont, _textPaint);
-        x += 24f;
-        _textPaint.Color = frame.TextColor;
-        string cpuStr = $"{MathF.Round(frame.Status.CpuPercent):0}%";
-        canvas.DrawText(cpuStr, x, textY, SKTextAlign.Left, _compactFont, _textPaint);
-        x += 30f;
-
-        if (frame.GameStripShowUsageBars)
+        _textPaint.Color = valueColor;
+        canvas.DrawText($"{MathF.Round(frame.Status.CpuPercent):0}%", x + 26f, textY, SKTextAlign.Left, _compactFont, _textPaint);
+        x += 55f;
+        if (showVisuals)
         {
-            DrawMiniStripBar(canvas, x, midY, 26f, frame.Status.CpuPercent / 100f, frame.AccentColor, frame.TextColor);
-            x += 32f;
+            x += 6f;
+            SKColor cpuLine = frame.Status.CpuPercent >= 90f ? crimson : frame.Status.CpuPercent >= 75f ? amber : cyan;
+            DrawGameStripSparkline(canvas, x, midY, GameStripSparkW, GameStripSparkH, frame.Status.CpuHistory, frame.Status.CpuPercent, 100f, cpuLine, cpuLine, isLightSurface);
+            x += GameStripSparkW;
+        }
+        needDivider = true;
+
+        // 3. GPU module (shown when GPU telemetry is available and enabled)
+        if (showGpu)
+        {
+            DrawGameStripDivider(canvas, x + GameStripDivGap * 0.5f, midY, dividerColor);
+            x += GameStripDivGap;
+
+            _textPaint.Color = labelColor;
+            canvas.DrawText("GPU", x, textY, SKTextAlign.Left, _smallFont, _textPaint);
+            float gx = x + 28f;
+
+            if (hasGpuLoad)
+            {
+                _textPaint.Color = valueColor;
+                canvas.DrawText($"{MathF.Round(frame.Status.GpuPercent!.Value):0}%", gx, textY, SKTextAlign.Left, _compactFont, _textPaint);
+                gx += 31f;
+            }
+
+            SKColor tempColor = valueColor;
+            if (hasGpuTemp)
+            {
+                int t = frame.Status.GpuTempC!.Value;
+                tempColor = t >= 83 ? crimson : t >= 70 ? amber : valueColor;
+                _textPaint.Color = tempColor;
+                canvas.DrawText($"{t}°C", gx, textY, SKTextAlign.Left, _compactFont, _textPaint);
+            }
+
+            x += (hasGpuLoad && hasGpuTemp) ? 88f : 56f;
+            if (showVisuals)
+            {
+                x += 6f;
+                SKColor gpuEnd = hasGpuTemp && frame.Status.GpuTempC!.Value >= 83 ? crimson : emerald;
+                DrawGameStripSparkline(canvas, x, midY, GameStripSparkW, GameStripSparkH, frame.Status.GpuHistory, frame.Status.GpuPercent ?? 0f, 100f, amber, gpuEnd, isLightSurface);
+                x += GameStripSparkW;
+            }
         }
 
-        // RAM %
-        _textPaint.Color = frame.TextColor.WithAlpha(165);
+        // 4. RAM module + radial ring
+        DrawGameStripDivider(canvas, x + GameStripDivGap * 0.5f, midY, dividerColor);
+        x += GameStripDivGap;
+        _textPaint.Color = labelColor;
         canvas.DrawText("RAM", x, textY, SKTextAlign.Left, _smallFont, _textPaint);
-        x += 26f;
-        _textPaint.Color = frame.TextColor;
-        canvas.DrawText($"{MathF.Round(frame.Status.RamPercent):0}%", x, textY, SKTextAlign.Left, _compactFont, _textPaint);
-        x += 32f;
-
-        if (frame.GameStripShowUsageBars)
+        _textPaint.Color = valueColor;
+        canvas.DrawText($"{MathF.Round(frame.Status.RamPercent):0}%", x + 29f, textY, SKTextAlign.Left, _compactFont, _textPaint);
+        x += 58f;
+        if (showVisuals)
         {
-            DrawMiniStripBar(canvas, x, midY, 26f, frame.Status.RamPercent / 100f, new SKColor(52, 211, 153), frame.TextColor);
-            x += 32f;
+            x += 6f;
+            SKColor ramColor = frame.Status.RamPercent >= 92f ? crimson : frame.Status.RamPercent >= 80f ? amber : emerald;
+            DrawGameStripRamRing(canvas, x + 8f, midY, 6.2f, frame.Status.RamPercent / 100f, ramColor, ink.WithAlpha(isLightSurface ? (byte)40 : (byte)36));
+            x += 16f;
         }
 
-        // Network download speed
-        if (frame.GameStripShowNetwork && x + 64f < rect.Right - 42f)
+        // 5. Network download speed (crisp vector arrow — zero tofu glyph)
+        if (frame.GameStripShowNetwork)
         {
+            DrawGameStripDivider(canvas, x + GameStripDivGap * 0.5f, midY, dividerColor);
+            x += GameStripDivGap;
+            DrawGameStripDownArrow(canvas, x + 4.5f, midY, ink.WithAlpha(210));
             float down = frame.Status.DownloadMbps;
-            string netStr = down >= 1f ? $"↓ {down:0.0}M" : $"↓ {down * 1000f:0}K";
-            _textPaint.Color = frame.AccentColor;
-            canvas.DrawText(netStr, x, textY, SKTextAlign.Left, _smallFont, _textPaint);
+            string netStr = down >= 10f ? $"{down:0}M" : down >= 1f ? $"{down:0.0}M" : $"{down * 1000f:0}K";
+            _textPaint.Color = valueColor;
+            canvas.DrawText(netStr, x + 13f, textY, SKTextAlign.Left, _smallMediumFont, _textPaint);
+            x += 52f;
         }
 
-        // Clock on right
+        // 6. Clock
         if (frame.GameStripShowClock)
         {
+            DrawGameStripDivider(canvas, x + GameStripDivGap * 0.5f, midY, dividerColor);
+            x += GameStripDivGap;
             DateTime now = frame.Status.LocalNow == default ? DateTime.Now : frame.Status.LocalNow;
             string timeText = frame.Use24HourClock ? now.ToString("HH:mm") : now.ToString("h:mm");
-            _textPaint.Color = frame.TextColor.WithAlpha(220);
-            canvas.DrawText(timeText, rect.Right - 14f, textY, SKTextAlign.Right, _compactFont, _textPaint);
+            _textPaint.Color = valueColor;
+            canvas.DrawText(timeText, rect.Right - GameStripPadX, textY, SKTextAlign.Right, _compactFont, _textPaint);
+        }
+
+        canvas.Restore();
+    }
+
+    private void DrawGameStripDivider(SKCanvas canvas, float cx, float midY, SKColor color)
+    {
+        _gameSparkPaint.Shader = null;
+        _gameSparkPaint.StrokeWidth = 1f;
+        _gameSparkPaint.Color = color;
+        canvas.DrawLine(cx, midY - 6.5f, cx, midY + 6.5f, _gameSparkPaint);
+    }
+
+    private void DrawGameStripDownArrow(SKCanvas canvas, float cx, float midY, SKColor color)
+    {
+        _gameSparkPaint.Shader = null;
+        _gameSparkPaint.StrokeWidth = 1.45f;
+        _gameSparkPaint.Color = color;
+        canvas.DrawLine(cx, midY - 4.2f, cx, midY + 3.8f, _gameSparkPaint);
+        canvas.DrawLine(cx - 2.9f, midY + 1.1f, cx, midY + 4.1f, _gameSparkPaint);
+        canvas.DrawLine(cx + 2.9f, midY + 1.1f, cx, midY + 4.1f, _gameSparkPaint);
+    }
+
+    private void DrawGameStripRamRing(SKCanvas canvas, float cx, float cy, float radius, float ratio, SKColor fill, SKColor track)
+    {
+        var oval = new SKRect(cx - radius, cy - radius, cx + radius, cy + radius);
+        _gameRingPaint.Color = track;
+        canvas.DrawOval(oval, _gameRingPaint);
+
+        float sweep = Math.Clamp(ratio, 0.04f, 1f) * 360f;
+        _gameRingPaint.Color = fill;
+        canvas.DrawArc(oval, -90f, sweep, false, _gameRingPaint);
+    }
+
+    private void DrawGameStripSparkline(
+        SKCanvas canvas,
+        float left,
+        float midY,
+        float width,
+        float height,
+        float[]? history,
+        float fallbackValue,
+        float maxScale,
+        SKColor startColor,
+        SKColor endColor,
+        bool isLightSurface)
+    {
+        float top = midY - height * 0.5f;
+        float bottom = midY + height * 0.5f;
+        float safeMax = MathF.Max(1f, maxScale);
+
+        _gameSparkLinePath.Reset();
+        _gameSparkAreaPath.Reset();
+
+        int count = history is { Length: >= 2 } ? history.Length : 2;
+        float stepX = width / (count - 1);
+
+        for (int i = 0; i < count; i++)
+        {
+            float v = history is { Length: >= 2 } ? history[i] : fallbackValue;
+            float norm = Math.Clamp(v / safeMax, 0.05f, 1f);
+            float px = left + i * stepX;
+            float py = bottom - norm * (height - 1.5f) - 0.75f;
+
+            if (i == 0)
+            {
+                _gameSparkLinePath.MoveTo(px, py);
+                _gameSparkAreaPath.MoveTo(px, bottom);
+                _gameSparkAreaPath.LineTo(px, py);
+            }
+            else
+            {
+                _gameSparkLinePath.LineTo(px, py);
+                _gameSparkAreaPath.LineTo(px, py);
+            }
+        }
+
+        _gameSparkAreaPath.LineTo(left + width, bottom);
+        _gameSparkAreaPath.Close();
+
+        using var areaShader = SKShader.CreateLinearGradient(
+            new SKPoint(left, top),
+            new SKPoint(left, bottom),
+            new[] { endColor.WithAlpha(isLightSurface ? (byte)64 : (byte)86), endColor.WithAlpha(4) },
+            null,
+            SKShaderTileMode.Clamp);
+        _shaderPaint.Shader = areaShader;
+        canvas.DrawPath(_gameSparkAreaPath, _shaderPaint);
+        _shaderPaint.Shader = null;
+
+        _gameSparkPaint.StrokeWidth = 1.45f;
+        if (startColor != endColor)
+        {
+            using var strokeShader = SKShader.CreateLinearGradient(
+                new SKPoint(left, midY),
+                new SKPoint(left + width, midY),
+                new[] { startColor, endColor },
+                null,
+                SKShaderTileMode.Clamp);
+            _gameSparkPaint.Shader = strokeShader;
+            canvas.DrawPath(_gameSparkLinePath, _gameSparkPaint);
+            _gameSparkPaint.Shader = null;
+        }
+        else
+        {
+            _gameSparkPaint.Shader = null;
+            _gameSparkPaint.Color = endColor;
+            canvas.DrawPath(_gameSparkLinePath, _gameSparkPaint);
         }
     }
 
-    private void DrawMiniStripBar(SKCanvas canvas, float left, float midY, float width, float ratio, SKColor fill, SKColor textColor)
+    private void DrawRecordingTopBar(SKCanvas canvas, SKRect rect, NotchRenderFrame frame, byte opacity)
     {
-        var track = new SKRect(left, midY - 2.2f, left + width, midY + 2.2f);
-        _chipBgPaint.Color = textColor.WithAlpha(42);
-        canvas.DrawRoundRect(track, 2.2f, 2.2f, _chipBgPaint);
+        const float barW = 148f;
+        const float barH = 24f;
+        bool notch = frame.Mode == IslandMode.Notch;
+        float visualTop = notch ? rect.Top : rect.Top + 3f;
+        float radius = notch ? 10f : 12f;
+        var visible = new SKRect(rect.MidX - barW / 2f, visualTop, rect.MidX + barW / 2f, visualTop + barH);
+        var drawn = new SKRect(visible.Left, visualTop - (notch ? radius : 0f), visible.Right, visible.Bottom);
+        CollapsedStopRecordRect = visible;
+        DrawRecordingCapsule(canvas, drawn, visible, radius, frame, opacity, topBar: true);
+    }
 
-        float fw = width * Math.Clamp(ratio, 0.05f, 1f);
-        _dotPaint.Color = fill;
-        canvas.DrawRoundRect(new SKRect(left, track.Top, left + fw, track.Bottom), 2.2f, 2.2f, _dotPaint);
+    private void DrawRecordingCapsule(
+        SKCanvas canvas,
+        SKRect drawn,
+        SKRect content,
+        float radius,
+        NotchRenderFrame frame,
+        byte opacity,
+        bool topBar)
+    {
+        bool hovered = frame.IsHoveringRecordStop;
+
+        _recFillPaint.Color = new SKColor(13, 14, 18, ScaleAlpha(255, opacity));
+        canvas.DrawRoundRect(drawn, radius, radius, _recFillPaint);
+        if (!topBar)
+        {
+            _recFillPaint.Color = new SKColor(239, 68, 68, ScaleAlpha(hovered ? (byte)87 : (byte)46, opacity));
+            canvas.DrawRoundRect(drawn, radius, radius, _recFillPaint);
+        }
+
+        _recStrokePaint.StrokeWidth = 1f;
+        _recStrokePaint.Color = new SKColor(239, 68, 68, ScaleAlpha(hovered ? (byte)153 : (byte)97, opacity));
+        canvas.DrawRoundRect(drawn, radius, radius, _recStrokePaint);
+
+        float cy = content.MidY;
+        float dotX = content.Left + 14f;
+        float pulse = 0.5f + 0.5f * MathF.Sin(frame.RecordPulsePhase * MathF.Tau);
+        _recStrokePaint.StrokeWidth = 1.2f;
+        _recStrokePaint.Color = new SKColor(239, 68, 68, ScaleAlpha((byte)(150f * (1f - pulse)), opacity));
+        canvas.DrawCircle(dotX, cy, 4.2f + 3.2f * pulse, _recStrokePaint);
+        _recDotPaint.Color = new SKColor(239, 68, 68, ScaleAlpha(255, opacity));
+        canvas.DrawCircle(dotX, cy, 3.6f, _recDotPaint);
+
+        _recTextPaint.Color = new SKColor(245, 245, 247, ScaleAlpha(hovered ? (byte)255 : (byte)235, opacity));
+        canvas.DrawText("REC " + FormatTime(frame.Launcher.RecordingDuration), content.Left + 24f, cy + 4f, SKTextAlign.Left, _recFont, _recTextPaint);
+
+        float squareX = content.Right - 14f;
+        _recDotPaint.Color = new SKColor(245, 245, 247, ScaleAlpha(hovered ? (byte)255 : (byte)220, opacity));
+        canvas.DrawRoundRect(new SKRect(squareX - 3.5f, cy - 3.5f, squareX + 3.5f, cy + 3.5f), 1.2f, 1.2f, _recDotPaint);
     }
 
     private void DrawHiddenHandle(SKCanvas canvas, SKRect rect, NotchRenderFrame frame, byte opacity = 255)
     {
+        if (frame.IsCollapsing && frame.Launcher.IsRecording)
+        {
+            DrawRecordingTopBar(canvas, rect, frame, opacity);
+            return;
+        }
+
         if (frame.Mode == IslandMode.Notch)
         {
             float handleW = MathF.Min(MathF.Max(rect.Width, 96f), 104f);
@@ -1855,12 +2191,18 @@ public sealed partial class NotchRenderer : IDisposable
 
         if (frame.Launcher.IsRecording)
         {
-            _dotPaint.Color = new SKColor(239, 68, 68).WithAlpha((byte)(250 * alphaFactor));
-            canvas.DrawCircle(rect.Left + 15f, rect.MidY, 4.2f, _dotPaint);
-            _textPaint.Color = new SKColor(248, 113, 113).WithAlpha(textAlpha);
-            canvas.DrawText("REC", rect.Left + 24f, rect.MidY + 4f, SKTextAlign.Left, _compactFont, _textPaint);
-            _textPaint.Color = frame.TextColor.WithAlpha(textAlpha);
-            canvas.DrawText(FormatTime(frame.Launcher.RecordingDuration), rect.Right - 13f, rect.MidY + 4f, SKTextAlign.Right, _compactFont, _textPaint);
+            float capsuleH = Math.Max(16f, rect.Height - 10f);
+            float capsuleW = Math.Min(112f, rect.Width - 16f);
+            var capsule = new SKRect(
+                rect.MidX - capsuleW / 2f,
+                rect.MidY - capsuleH / 2f,
+                rect.MidX + capsuleW / 2f,
+                rect.MidY + capsuleH / 2f);
+            if (frame.IsCollapsing)
+            {
+                CollapsedStopRecordRect = capsule;
+            }
+            DrawRecordingCapsule(canvas, capsule, capsule, capsuleH / 2f, frame, (byte)Math.Clamp(255f * alphaFactor, 0f, 255f), topBar: false);
             return;
         }
 
@@ -3496,12 +3838,6 @@ public sealed partial class NotchRenderer : IDisposable
         float metaLeft = artRect.Right + 15f * scale;
         float metaMaxW = MathF.Max(50f * scale, prevRect.Left - 12f * scale - metaLeft);
 
-        if (frame.AmbientAlbumArt && media.AlbumArt is not null)
-        {
-            var metaPill = new SKRect(metaLeft - 8f, artRect.MidY - 24f * scale, prevRect.Left - 4f, artRect.MidY + 24f * scale);
-            _chipBgPaint.Color = (isLight ? SKColors.White : new SKColor(8, 10, 14)).WithAlpha((byte)((isLight ? 115 : 88) * alphaFactor));
-            canvas.DrawRoundRect(metaPill, 10f * scale, 10f * scale, _chipBgPaint);
-        }
 
         string titleText = FitTextWithEllipsis(
             string.IsNullOrEmpty(media.Title) ? "Unknown Track" : media.Title,
@@ -4815,11 +5151,22 @@ public sealed partial class NotchRenderer : IDisposable
 
         if (hud.LevelPercent is float lvl)
         {
-            _textPaint.Color = frame.TextColor.WithAlpha(a);
-            canvas.DrawText(hud.Title, leftX + 16f, rect.MidY + 4f, SKTextAlign.Left, _smallFont, _textPaint);
+            string title = hud.Title ?? string.Empty;
+            string subtitle = hud.Subtitle ?? string.Empty;
+            float titleX = leftX + 16f;
+            float subtitleRight = rect.Right - 14f;
+            float subtitleW = _compactFont.MeasureText(subtitle);
+            const float barGap = 10f;
+            const float minTrackW = 36f;
+            float maxTitleW = MathF.Max(28f, (subtitleRight - subtitleW - barGap - minTrackW - barGap) - titleX);
+            string fittedTitle = FitTextWithEllipsis(title, _smallFont, maxTitleW);
+            float titleW = _smallFont.MeasureText(fittedTitle);
 
-            float trackL = leftX + 54f;
-            float trackR = rect.Right - 44f;
+            _textPaint.Color = frame.TextColor.WithAlpha(a);
+            DrawTextWithFallback(canvas, fittedTitle, titleX, rect.MidY + 4f, SKTextAlign.Left, _smallFont, _textPaint);
+
+            float trackL = titleX + titleW + barGap;
+            float trackR = subtitleRight - subtitleW - barGap;
             if (trackR - trackL > 18f)
             {
                 var tr = new SKRect(trackL, rect.MidY - 2.5f, trackR, rect.MidY + 2.5f);
@@ -4827,7 +5174,7 @@ public sealed partial class NotchRenderer : IDisposable
             }
 
             _textPaint.Color = frame.TextColor.WithAlpha(a);
-            canvas.DrawText(hud.Subtitle, rect.Right - 13f, rect.MidY + 4f, SKTextAlign.Right, _compactFont, _textPaint);
+            canvas.DrawText(subtitle, subtitleRight, rect.MidY + 4f, SKTextAlign.Right, _compactFont, _textPaint);
         }
         else
         {
@@ -5892,10 +6239,19 @@ public sealed partial class NotchRenderer : IDisposable
         _iconPaint.Dispose();
         _imagePaint.Dispose();
         _chipBorderPaint.Dispose();
+        _gameSparkLinePath.Dispose();
+        _gameSparkAreaPath.Dispose();
+        _gameSparkPaint.Dispose();
+        _gameRingPaint.Dispose();
         _chipBgPaint.Dispose();
         _glassTextShadow.Dispose();
         _transitionLayerPaint.Dispose();
         _textPaint.Dispose();
+        _recFillPaint.Dispose();
+        _recStrokePaint.Dispose();
+        _recDotPaint.Dispose();
+        _recTextPaint.Dispose();
+        _recFont.Dispose();
         _dotPaint.Dispose();
         _strokePaint.Dispose();
         _borderPaint.Dispose();
@@ -5956,6 +6312,8 @@ public readonly record struct NotchRenderFrame(
     bool UseLiveGlass,
     bool IsGameStripActive,
     GameStripBackground GameStripBackground,
+    bool GameStripShowFps,
+    bool GameStripShowGpu,
     bool GameStripShowUsageBars,
     bool GameStripShowNetwork,
     bool GameStripShowClock,
@@ -6021,7 +6379,9 @@ public readonly record struct NotchRenderFrame(
     string LyricsFontFamily = "",
     NotchTab PreviousTab = NotchTab.Music,
     float TabTransitionProgress = 1f,
-    bool IsCollapsing = false)
+    bool IsCollapsing = false,
+    bool IsHoveringRecordStop = false,
+    float RecordPulsePhase = 0f)
 {
     public bool IsAlertBannerActive =>
         ExpandProgress < 0.25f &&

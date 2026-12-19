@@ -25,6 +25,9 @@ public readonly record struct SystemStatus(
     public float[]? CpuHistory { get; init; }
     public float[]? GpuHistory { get; init; }
     public float[]? RamHistory { get; init; }
+    public int? Fps { get; init; }
+    public float[]? FpsHistory { get; init; }
+    public bool FpsPermissionDenied { get; init; }
 
     public static SystemStatus Empty => new(0f, 0f, null, false, true, 0f, 0f, DateTime.Now);
 }

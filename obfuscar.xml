@@ -16,6 +16,8 @@
     <SkipType name="MyNotch.App" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
     <SkipType name="MyNotch.UI.*" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
     <SkipType name="MyNotch.Services.AppRegistrationService*" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="MyNotch.Services.MfNative*" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
+    <SkipType name="MyNotch.Rendering.CompositionGlassHost*" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
     <SkipNamespace name="MyNotch.Models" skipFields="true" skipMethods="true" skipProperties="true" skipEvents="true" />
     <SkipNamespace name="Windows.*" />
     <SkipType name="*COM*" />

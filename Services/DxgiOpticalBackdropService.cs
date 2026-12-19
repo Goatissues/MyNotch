@@ -97,8 +97,8 @@ public sealed class DxgiOpticalBackdropService : IDisposable
         if (hr == Vortice.DXGI.ResultCode.WaitTimeout)
         {
             // Desktop behind the notch has not changed: keep cached frame at 0% CPU/GPU cost,
-            // or seed the initial snapshot via BitBlt if nothing has rendered a frame yet.
-            return _latest is null && forceCapture && TryBitBltFallback(screenX, screenY, width, height);
+            // or seed the initial snapshot via BitBlt whenever no frame is cached yet.
+            return _latest is null && TryBitBltFallback(screenX, screenY, width, height);
         }
 
         if (hr == Vortice.DXGI.ResultCode.AccessLost || hr == Vortice.DXGI.ResultCode.InvalidCall || hr.Failure)

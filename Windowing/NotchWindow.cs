@@ -64,6 +64,7 @@ public sealed class NotchWindow : IDisposable
     private const nuint TIMER_OPTICAL_BACKDROP = 4;
     private const nuint TIMER_SCREENSHOT_RESTORE = 5;
     private const nuint TIMER_IDLE_TRIM = 6;
+    private const nuint TIMER_REC_PULSE = 7;
 
     private const uint WDA_NONE = 0x00000000;
     private const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
@@ -140,8 +141,9 @@ public sealed class NotchWindow : IDisposable
     private bool _isExpanded;
     private bool _pinnedExpanded;
     private bool _isAnimating;
+    private long _lastCollapseTimestamp;
     private bool _startupTrimDone;
-    private const double TabTransitionSeconds = 0.24;
+    private const double TabTransitionSeconds = 0.22;
     private NotchTab _previousTab = NotchTab.Music;
     private long _tabTransitionStartTicks;
     private bool _tabTransitionActive;
@@ -154,6 +156,7 @@ public sealed class NotchWindow : IDisposable
     private float _animTargetH;
     private float _animTargetTop;
     private bool _trackingMouse;
+    private bool _isHoveringCollapsedStopRecord;
     private bool _openDelayPending;
     private bool _progressTimerRunning;
     private bool _tempScreenshotVisible;
@@ -164,6 +167,7 @@ public sealed class NotchWindow : IDisposable
     private uint _progressTimerIntervalMs;
     private bool _opticalTimerRunning;
     private uint _opticalTimerIntervalMs;
+    private bool _opticalDeferredCapturePending;
     private bool _affinityInitialized;
     private int _consecutiveSlowOpticalCaptures;
     private long _opticalFallbackUntilTicks;
@@ -177,7 +181,7 @@ public sealed class NotchWindow : IDisposable
     private long _lastTickTimestamp;
     private long _lastRenderTimestamp;
     private long _transientAnimUntilTicks;
-    private (int Left, int Top, int Right, int Bottom, int Radius, int Fillet, bool IsNotch, bool HiddenPeek, bool BridgeTop)? _inputRegionKey;
+    private (int Left, int Top, int Right, int Bottom, int Radius, int Fillet, bool IsNotch, bool HiddenPeek, bool BridgeTop, bool Recording, int StopLeft, int StopTop, int StopRight, int StopBottom)? _inputRegionKey;
 
     public event Action? SettingsRequested;
     public event Action? PaletteToggleRequested;
@@ -234,6 +238,7 @@ public sealed class NotchWindow : IDisposable
     public event Action? LaunchScreenshotRequested;
     public event Action? LaunchSnipRequested;
     public event Action? LaunchRecordRequested;
+    public event Action? StopRecordingRequested;
     public event Action? LaunchColorPickerRequested;
     public event Action<int>? LaunchSlotRequested;
     public event Action<int>? LaunchSlotClearRequested;
@@ -445,8 +450,8 @@ public sealed class NotchWindow : IDisposable
         }
 
         ApplyVisibilityState();
-        // Entering fullscreen releases DXGI capture with no readbacks; leaving it resumes via the timer (never during animation).
-        SyncOpticalBackdropState(forceCapture: false);
+        SyncCaptureAffinity();
+        SyncOpticalBackdropState(forceCapture: !_isFullscreen);
 
         if (!_windowHidden)
         {
@@ -493,9 +498,9 @@ public sealed class NotchWindow : IDisposable
 
         if (!_windowHidden)
         {
-            StartGeometryAnimation();
             SyncCaptureAffinity();
-            SyncOpticalBackdropState(forceCapture: false);
+            SyncOpticalBackdropState(forceCapture: !_isOverlapped);
+            StartGeometryAnimation();
         }
         else if (!_isAnimating)
         {
@@ -642,6 +647,11 @@ public sealed class NotchWindow : IDisposable
     {
         SystemStatus previous = _systemStatus;
         _systemStatus = status;
+        if (IsGameStripActive && !_isAnimating && MathF.Abs(_currentW - GetTargetCollapsedWidth()) > 1f)
+        {
+            EnsureAnimationTicking();
+            return;
+        }
         if (_isAnimating || (!_isExpanded && IsSameCollapsedReadout(previous, status)))
         {
             return;
@@ -662,6 +672,8 @@ public sealed class NotchWindow : IDisposable
         a.LocalNow.Minute == b.LocalNow.Minute &&
         (int?)a.GpuPercent == (int?)b.GpuPercent &&
         a.GpuTempC == b.GpuTempC &&
+        a.Fps == b.Fps &&
+        a.FpsPermissionDenied == b.FpsPermissionDenied &&
         a.TemperatureC == b.TemperatureC &&
         a.WeatherCode == b.WeatherCode &&
         a.LocalArea == b.LocalArea &&
@@ -734,6 +746,8 @@ public sealed class NotchWindow : IDisposable
                 BannerHoverChanged?.Invoke(false);
             }
             if (hasBanner && !_windowHidden) EnsureTopmost();
+            SyncCaptureAffinity();
+            SyncOpticalBackdropState(forceCapture: hasBanner);
             StartGeometryAnimation();
         }
 
@@ -752,6 +766,8 @@ public sealed class NotchWindow : IDisposable
         if (wasActive != nowActive)
         {
             if (nowActive && !_windowHidden) EnsureTopmost();
+            SyncCaptureAffinity();
+            SyncOpticalBackdropState(forceCapture: nowActive);
             StartGeometryAnimation();
         }
 
@@ -817,6 +833,18 @@ public sealed class NotchWindow : IDisposable
     {
         bool recChanged = _launcherState.IsRecording != state.IsRecording;
         _launcherState = state;
+        if (recChanged && _hwnd != 0)
+        {
+            if (state.IsRecording)
+            {
+                SetTimer(_hwnd, TIMER_REC_PULSE, 60u, 0);
+            }
+            else
+            {
+                KillTimer(_hwnd, TIMER_REC_PULSE);
+                _isHoveringCollapsedStopRecord = false;
+            }
+        }
         if (!_isAnimating && !_windowHidden && (recChanged || state.IsRecording || (_isExpanded && _activeTab == NotchTab.Launcher))) RenderCurrentFrame();
     }
 
@@ -966,8 +994,10 @@ public sealed class NotchWindow : IDisposable
                     var cursorPoint = new POINT();
                     if (GetCursorPos(ref cursorPoint) && ScreenToClient(hwnd, ref cursorPoint))
                     {
-                        NotchControlId cursorHit = HitTestControl(cursorPoint.X / _dpiScale, cursorPoint.Y / _dpiScale, out _);
-                        if (cursorHit != NotchControlId.None)
+                        float cursorX = cursorPoint.X / _dpiScale;
+                        float cursorY = cursorPoint.Y / _dpiScale;
+                        NotchControlId cursorHit = HitTestControl(cursorX, cursorY, out _);
+                        if (cursorHit != NotchControlId.None || IsPointOnCollapsedStopRecord(cursorX, cursorY))
                         {
                             SetCursor(LoadCursor(0, IDC_HAND));
                             return 1;
@@ -978,7 +1008,19 @@ public sealed class NotchWindow : IDisposable
 
             case WM_MOUSEMOVE:
             {
-                KillTimer(hwnd, TIMER_COLLAPSE);
+                var (stopX, stopY) = ExtractLogicalPoint(lParam);
+                bool overStop = IsPointOnCollapsedStopRecord(stopX, stopY);
+                bool inCollapsedTarget = !_isExpanded && IsPointInCollapsedHoverTarget(stopX, stopY);
+                if (_isExpanded || inCollapsedTarget || overStop)
+                {
+                    KillTimer(hwnd, TIMER_COLLAPSE);
+                }
+                if (overStop != _isHoveringCollapsedStopRecord)
+                {
+                    _isHoveringCollapsedStopRecord = overStop;
+                    RenderCurrentFrame();
+                }
+
                 if (!_trackingMouse)
                 {
                     var tme = new TRACKMOUSEEVENT
@@ -999,15 +1041,24 @@ public sealed class NotchWindow : IDisposable
 
                 if (!_isExpanded && !IsGameStripActive && !IsAlertBannerActive && !IsScreenshotClickThroughActive())
                 {
-                    if (_config.OpenDelayMs <= 0 || _pinnedExpanded)
+                    bool collapseCooldownActive = _isAnimating &&
+                        Stopwatch.GetElapsedTime(_lastCollapseTimestamp).TotalMilliseconds < 180.0;
+                    if (!overStop && inCollapsedTarget && !collapseCooldownActive)
+                    {
+                        if (_config.OpenDelayMs <= 0 || _pinnedExpanded)
+                        {
+                            CancelPendingOpen();
+                            SetExpanded(true);
+                        }
+                        else if (!_openDelayPending)
+                        {
+                            _openDelayPending = true;
+                            SetTimer(hwnd, TIMER_OPEN, (uint)_config.OpenDelayMs, 0);
+                        }
+                    }
+                    else if (_openDelayPending)
                     {
                         CancelPendingOpen();
-                        SetExpanded(true);
-                    }
-                    else if (!_openDelayPending)
-                    {
-                        _openDelayPending = true;
-                        SetTimer(hwnd, TIMER_OPEN, (uint)_config.OpenDelayMs, 0);
                     }
                 }
 
@@ -1060,6 +1111,12 @@ public sealed class NotchWindow : IDisposable
             case WM_LBUTTONDOWN:
             {
                 var (lx, ly) = ExtractLogicalPoint(lParam);
+                if (IsPointOnCollapsedStopRecord(lx, ly))
+                {
+                    StopRecordingRequested?.Invoke();
+                    return 0;
+                }
+
                 NotchControlId hit = HitTestControl(lx, ly, out NotchDynamicHit? dynHit);
                 if (hit != NotchControlId.None)
                 {
@@ -1144,6 +1201,11 @@ public sealed class NotchWindow : IDisposable
                 if (_isDraggingShelfFile)
                 {
                     return 0;
+                }
+                if (_isHoveringCollapsedStopRecord)
+                {
+                    _isHoveringCollapsedStopRecord = false;
+                    RenderCurrentFrame();
                 }
                 CancelPendingOpen();
                 if (_bannerHoverNotified)
@@ -1291,7 +1353,7 @@ public sealed class NotchWindow : IDisposable
                 if (wParam == TIMER_OPEN)
                 {
                     CancelPendingOpen();
-                    if (_trackingMouse)
+                    if (_trackingMouse && !_isHoveringCollapsedStopRecord && IsCursorInCollapsedHoverTarget())
                     {
                         SetExpanded(true);
                     }
@@ -1323,10 +1385,16 @@ public sealed class NotchWindow : IDisposable
                 {
                     if (WantsOpticalRefraction())
                     {
-                        if (!_isAnimating)
+                        if (!_isAnimating || _opticalDeferredCapturePending)
                         {
+                            bool forced = _opticalDeferredCapturePending;
+                            if (forced)
+                            {
+                                _opticalDeferredCapturePending = false;
+                                SyncOpticalBackdropState(forceCapture: false);
+                            }
                             long t0 = Stopwatch.GetTimestamp();
-                            bool updated = _renderer.RefreshOpticalBackdrop(_winX, _winY, _winW, _winH, forceCapture: false);
+                            bool updated = _renderer.RefreshOpticalBackdrop(_winX, _winY, _winW, _winH, forceCapture: forced);
                             double elapsedMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
                             if (elapsedMs > 14.0)
                             {
@@ -1360,6 +1428,13 @@ public sealed class NotchWindow : IDisposable
                 else if (wParam == TIMER_SCREENSHOT_RESTORE)
                 {
                     TickTemporaryScreenshotVisibility();
+                }
+                else if (wParam == TIMER_REC_PULSE)
+                {
+                    if (_launcherState.IsRecording && !_isExpanded && !_isAnimating && !_windowHidden)
+                    {
+                        RenderCurrentFrame();
+                    }
                 }
                 else if (wParam == TIMER_IDLE_TRIM)
                 {
@@ -1524,7 +1599,7 @@ public sealed class NotchWindow : IDisposable
 
         if (_mediaState.HasSession)
         {
-            if (_hitLayout.PlayPauseButton.Contains(lx, ly) && _mediaState.CanPlayPause) return NotchControlId.PlayPause;
+            if (_hitLayout.PlayPauseButton.Contains(lx, ly)) return NotchControlId.PlayPause;
             if (_hitLayout.PreviousButton.Contains(lx, ly) && _mediaState.CanPrevious) return NotchControlId.Previous;
             if (_hitLayout.NextButton.Contains(lx, ly) && _mediaState.CanNext) return NotchControlId.Next;
             if (_hitLayout.ProgressHitBox.Contains(lx, ly) && _mediaState.CanSeek) return NotchControlId.Progress;
@@ -1965,12 +2040,26 @@ public sealed class NotchWindow : IDisposable
         _notificationsState.ActiveBanner is MirroredNotification b &&
         OtpCodeExtractor.TryExtract(b.Title, b.Body, out _);
 
+    private float GetTargetGameStripWidth()
+    {
+        float desired = NotchRenderer.MeasureGameStripWidth(
+            _config.GameStripShowFps,
+            _config.GameStripShowGpu,
+            _systemStatus.GpuPercent.HasValue,
+            _systemStatus.GpuTempC.HasValue,
+            _config.GameStripShowUsageBars,
+            _config.GameStripShowNetwork,
+            _config.GameStripShowClock);
+        float hwndSafeW = MathF.Max(220f, _config.MaxLogicalWidth - (_config.EffectiveFilletRadius * 2f + 16f));
+        return MathF.Min(desired, hwndSafeW);
+    }
+
     private float GetTargetCollapsedWidth() => IsAlertBannerActive
         ? MathF.Max(_config.EffectiveCollapsedWidth, MathF.Min(IsOtpBannerActive ? 404f : 368f, _config.EffectiveExpandedWidth))
         : IsGameStripActive
-            ? 366f
+            ? GetTargetGameStripWidth()
             : IsHudPopupActive
-                ? MathF.Max(_config.EffectiveCollapsedWidth, 232f)
+                ? MathF.Max(_config.EffectiveCollapsedWidth, 252f)
                 : IsTopEdgeHandleActive
                     ? MathF.Min(TopEdgeHandleWidth, _config.EffectiveCollapsedWidth)
                     : _config.EffectiveCollapsedWidth;
@@ -1978,7 +2067,7 @@ public sealed class NotchWindow : IDisposable
     private float GetTargetCollapsedHeight() => IsAlertBannerActive
         ? (IsOtpBannerActive ? 86f : 82f)
         : IsGameStripActive
-            ? 26f
+            ? 30f
             : IsHudPopupActive
                 ? MathF.Max(_config.EffectiveCollapsedHeight, 33f)
                 : IsTopEdgeHandleActive
@@ -1988,7 +2077,7 @@ public sealed class NotchWindow : IDisposable
     private float GetTargetCollapsedRadius() => IsAlertBannerActive
         ? MathF.Min(24f, _config.EffectiveExpandedRadius)
         : IsGameStripActive
-            ? 13f
+            ? 15f
             : IsHudPopupActive
                 ? MathF.Max(_config.EffectiveCollapsedRadius, 16.5f)
                 : IsTopEdgeHandleActive
@@ -2108,13 +2197,14 @@ public sealed class NotchWindow : IDisposable
         }
         else
         {
+            _lastCollapseTimestamp = Stopwatch.GetTimestamp();
             _hoveredControl = NotchControlId.None;
             SetTimer(_hwnd, TIMER_IDLE_TRIM, 20000u, 0);
         }
 
         UpdateProgressTimerState();
         SyncCaptureAffinity();
-        SyncOpticalBackdropState(forceCapture: false);
+        SyncOpticalBackdropState(forceCapture: _isExpanded);
         ExpandedStateChanged?.Invoke();
 
         EnsureAnimationTicking();
@@ -2260,7 +2350,7 @@ public sealed class NotchWindow : IDisposable
         // - Expanding / HUD pop-ups: lively iOS Dynamic Island settle (slight ~2.5% bounce)
         // - Collapsing: crisp critically damped tuck-away with zero wobble
         float smoothing = Math.Clamp(_config.Smoothing, 0.05f, 0.9f);
-        float stiffness = 135f + smoothing * 115f;
+        float stiffness = 152f + smoothing * 125f;
         bool opening = _isExpanded || IsHudPopupActive || IsAlertBannerActive;
         bool morphingOutFromHandle = !IsTopEdgeHandleActive && _currentH < (_config.EffectiveCollapsedHeight - 1f);
         float geomDampingRatio = opening ? 0.86f : (morphingOutFromHandle ? 0.90f : 0.94f);
@@ -2335,8 +2425,6 @@ public sealed class NotchWindow : IDisposable
         float clampedProgress = Math.Clamp(_currentExpandProgress, 0f, 1f);
         float handleProgress = GetTopEdgeHandleProgress(clampedProgress);
 
-        UpdateInputRegion(clampedProgress, handleProgress);
-
         float phase = (float)((Stopwatch.GetTimestamp() - _startTimestamp) / (double)Stopwatch.Frequency);
         float tabProgress = _tabTransitionActive
             ? Math.Clamp((float)((Stopwatch.GetTimestamp() - _tabTransitionStartTicks) / (double)Stopwatch.Frequency / TabTransitionSeconds), 0f, 1f)
@@ -2361,6 +2449,8 @@ public sealed class NotchWindow : IDisposable
             _config.UsesBackdropBlur,
             IsGameStripActive,
             _config.GameStripBackground,
+            _config.GameStripShowFps,
+            _config.GameStripShowGpu,
             _config.GameStripShowUsageBars,
             _config.GameStripShowNetwork,
             _config.GameStripShowClock,
@@ -2428,9 +2518,12 @@ public sealed class NotchWindow : IDisposable
             LyricsFontFamily: _config.LyricsFontFamily,
             PreviousTab: _previousTab,
             TabTransitionProgress: tabProgress,
-            IsCollapsing: !_isExpanded);
+            IsCollapsing: !_isExpanded,
+            IsHoveringRecordStop: _isHoveringCollapsedStopRecord,
+            RecordPulsePhase: (Environment.TickCount64 % 1200L) / 1200f);
 
         _hitLayout = _renderer.Render(frame);
+        UpdateInputRegion(clampedProgress, handleProgress);
     }
 
     private float GetTopEdgeHandleProgress(float expandProgress)
@@ -2536,7 +2629,15 @@ public sealed class NotchWindow : IDisposable
             filletPx = activeFillet > 0.5f ? (int)MathF.Ceiling(activeFillet * 1.20f * _dpiScale) + aaPad : 0;
         }
 
-        var key = (Left: left, Top: top, Right: right, Bottom: bottom, Radius: radiusPx, Fillet: filletPx, IsNotch: isNotch, HiddenPeek: hiddenPeek, BridgeTop: bridgeTopEdge);
+        bool recording = _launcherState.IsRecording;
+        SKRect stopRect = recording ? _renderer.CollapsedStopRecordRect : SKRect.Empty;
+        int stopLeft = (int)MathF.Floor(stopRect.Left * _dpiScale);
+        int stopTop = (int)MathF.Floor(stopRect.Top * _dpiScale);
+        int stopRight = (int)MathF.Ceiling(stopRect.Right * _dpiScale);
+        int stopBottom = (int)MathF.Ceiling(stopRect.Bottom * _dpiScale);
+
+        var key = (Left: left, Top: top, Right: right, Bottom: bottom, Radius: radiusPx, Fillet: filletPx, IsNotch: isNotch, HiddenPeek: hiddenPeek, BridgeTop: bridgeTopEdge,
+            Recording: recording, StopLeft: stopLeft, StopTop: stopTop, StopRight: stopRight, StopBottom: stopBottom);
         if (_inputRegionKey == key)
         {
             return;
@@ -2548,6 +2649,16 @@ public sealed class NotchWindow : IDisposable
         if (region == 0)
         {
             return;
+        }
+
+        if (key.HiddenPeek && key.StopRight > key.StopLeft && key.StopBottom > key.StopTop)
+        {
+            nint stopRegion = CreateRectRgn(key.StopLeft, key.StopTop, key.StopRight, key.StopBottom);
+            if (stopRegion != 0)
+            {
+                CombineRgn(region, region, stopRegion, 2); // RGN_OR: top-edge recording capsule stays clickable
+                DeleteObject(stopRegion);
+            }
         }
 
         if ((key.IsNotch || key.BridgeTop) && !hiddenPeek && radiusPx > 0)
@@ -2598,6 +2709,54 @@ public sealed class NotchWindow : IDisposable
             DeleteObject(region);
             AppLog.Write("SetWindowRgn failed", Marshal.GetLastWin32Error());
         }
+    }
+
+    private bool IsPointOnCollapsedStopRecord(float logicalX, float logicalY)
+    {
+        if (_isExpanded)
+        {
+            return false;
+        }
+
+        SKRect stop = _renderer.CollapsedStopRecordRect;
+        return !stop.IsEmpty && stop.Contains(logicalX, logicalY);
+    }
+
+    private bool IsPointInCollapsedHoverTarget(float logicalX, float logicalY)
+    {
+        if (EffectiveHiddenUntilHover)
+        {
+            float handleW = MathF.Min(MathF.Max(_currentW, 108f), 112f);
+            const float handleH = 12f;
+            float hl = (_config.MaxLogicalWidth - handleW) / 2f;
+            float ht = TargetTopMargin;
+            return logicalX >= hl - 2f && logicalX <= hl + handleW + 2f &&
+                   logicalY >= 0f && logicalY <= ht + handleH;
+        }
+
+        float targetW = GetTargetCollapsedWidth();
+        float targetH = GetTargetCollapsedHeight();
+        float pillLeft = (_config.MaxLogicalWidth - targetW) / 2f;
+        float pillTop = TargetTopMargin;
+        float hitTop = EffectiveMode == IslandMode.Notch ? pillTop : 0f;
+        return logicalX >= pillLeft - 2f && logicalX <= pillLeft + targetW + 2f &&
+               logicalY >= hitTop && logicalY <= pillTop + targetH + 2f;
+    }
+
+    private bool IsCursorInCollapsedHoverTarget()
+    {
+        if (_hwnd == 0 || _dpiScale <= 0f)
+        {
+            return false;
+        }
+
+        var pt = new POINT();
+        if (!GetCursorPos(ref pt) || !ScreenToClient(_hwnd, ref pt))
+        {
+            return false;
+        }
+
+        return IsPointInCollapsedHoverTarget(pt.X / _dpiScale, pt.Y / _dpiScale);
     }
 
     private void GetAnimationEnvelope(out int left, out int top, out int right, out int bottom)
@@ -2705,7 +2864,7 @@ public sealed class NotchWindow : IDisposable
         KillTimer(_hwnd, TIMER_SCREENSHOT_RESTORE);
         _tempScreenshotVisible = false;
         SyncCaptureAffinity();
-        SyncOpticalBackdropState(forceCapture: true);
+        SyncOpticalBackdropState(forceCapture: true, deferCapture: true);
         RenderCurrentFrame();
         TemporaryCaptureVisibilityChanged?.Invoke(false);
 
@@ -2719,7 +2878,6 @@ public sealed class NotchWindow : IDisposable
         !_disposed &&
         !_windowHidden &&
         !_sessionLocked &&
-        !_isFullscreen &&
         !_tempScreenshotVisible &&
         Stopwatch.GetTimestamp() >= _opticalFallbackUntilTicks &&
         _config.CaptureVisibility != CaptureVisibilityMode.AlwaysVisibleInCaptures &&
@@ -2758,7 +2916,7 @@ public sealed class NotchWindow : IDisposable
         }
     }
 
-    private void SyncOpticalBackdropState(bool forceCapture)
+    private void SyncOpticalBackdropState(bool forceCapture, bool deferCapture = false)
     {
         if (_disposed || _hwnd == 0)
         {
@@ -2768,6 +2926,7 @@ public sealed class NotchWindow : IDisposable
         bool wantsOptical = WantsOpticalRefraction() && _captureExcluded;
         if (!wantsOptical)
         {
+            _opticalDeferredCapturePending = false;
             if (_opticalTimerRunning)
             {
                 _opticalTimerRunning = false;
@@ -2780,6 +2939,16 @@ public sealed class NotchWindow : IDisposable
 
         if (forceCapture)
         {
+            if (deferCapture)
+            {
+                _opticalDeferredCapturePending = true;
+                _opticalTimerRunning = true;
+                _opticalTimerIntervalMs = 24u;
+                SetTimer(_hwnd, TIMER_OPTICAL_BACKDROP, 24u, 0);
+                return;
+            }
+
+            _opticalDeferredCapturePending = false;
             _renderer.RefreshOpticalBackdrop(_winX, _winY, _winW, _winH, forceCapture: true);
         }
 
@@ -2857,6 +3026,7 @@ public sealed class NotchWindow : IDisposable
         KillTimer(_hwnd, TIMER_PROGRESS);
         KillTimer(_hwnd, TIMER_OPTICAL_BACKDROP);
         KillTimer(_hwnd, TIMER_SCREENSHOT_RESTORE);
+        KillTimer(_hwnd, TIMER_REC_PULSE);
         WTSUnRegisterSessionNotification(_hwnd);
         _renderer.Dispose();
         DestroyWindow(_hwnd);

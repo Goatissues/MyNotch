@@ -86,7 +86,6 @@ public sealed class QuickControlsService : IDisposable
 
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
-        ApplyDefaultPerformanceModeSilently();
         RefreshAll();
         _ = InitRadiosAsync();
     }
@@ -643,18 +642,6 @@ public sealed class QuickControlsService : IDisposable
         return MonitorFromPoint(new POINT { X = mon.Left + 8, Y = mon.Top + 8 }, MONITOR_DEFAULTTONEAREST);
     }
 
-    private static void ApplyDefaultPerformanceModeSilently()
-    {
-        try
-        {
-            Guid target = HighPerformanceScheme;
-            PowerSetActiveScheme(0, ref target);
-        }
-        catch
-        {
-        }
-    }
-
     private static PowerProfileKind ReadPowerScheme()
     {
         if (PowerGetActiveScheme(0, out nint guidPtr) == 0 && guidPtr != 0)
@@ -671,7 +658,7 @@ public sealed class QuickControlsService : IDisposable
                 LocalFree(guidPtr);
             }
         }
-        return PowerProfileKind.HighPerformance;
+        return PowerProfileKind.Balanced;
     }
 
     private const string NightLightRegPath =

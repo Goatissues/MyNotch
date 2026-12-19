@@ -13,9 +13,11 @@ public sealed class SystemStatusService : IDisposable
 {
     private const int HistoryCapacity = 24;
     private readonly DispatcherTimer _timer;
+    private readonly FpsMonitorService _fpsMonitor = new();
     private readonly Queue<float> _cpuHistory = new(HistoryCapacity);
     private readonly Queue<float> _ramHistory = new(HistoryCapacity);
     private readonly Queue<float> _gpuHistory = new(HistoryCapacity);
+    private readonly Queue<float> _fpsHistory = new(HistoryCapacity);
     private ulong _prevIdle;
     private ulong _prevKernel;
     private ulong _prevUser;
@@ -26,6 +28,7 @@ public sealed class SystemStatusService : IDisposable
     private long _prevNetTimestamp;
     private bool _hasPrevNet;
     private bool _sampleNetwork;
+    private bool _sampleFps;
     private bool _nvmlProbed;
     private bool _nvmlReady;
     private nint _nvmlDevice;
@@ -46,7 +49,7 @@ public sealed class SystemStatusService : IDisposable
         SampleAndPublish();
     }
 
-    public void SetActive(bool active, bool includeNetwork = false)
+    public void SetActive(bool active, bool includeNetwork = false, bool includeFps = false)
     {
         if (_disposed)
         {
@@ -57,6 +60,17 @@ public sealed class SystemStatusService : IDisposable
         if (!includeNetwork)
         {
             _hasPrevNet = false;
+        }
+
+        bool enableFps = active && includeFps;
+        if (_sampleFps != enableFps)
+        {
+            _sampleFps = enableFps;
+            _fpsMonitor.SetActive(enableFps);
+            if (!enableFps)
+            {
+                _fpsHistory.Clear();
+            }
         }
 
         if (active && !_timer.IsEnabled)
@@ -85,12 +99,17 @@ public sealed class SystemStatusService : IDisposable
         var (gpuPct, gpuTemp) = SampleGpuTelemetry();
         var (batteryPct, isCharging, onAc) = SamplePowerStatus();
         var (downMbps, upMbps) = _sampleNetwork ? SampleNetworkMbps() : (0f, 0f);
+        int? fps = _sampleFps ? _fpsMonitor.SampleFps() : null;
 
         PushHistory(_cpuHistory, cpu);
         PushHistory(_ramHistory, ram);
         if (gpuPct is float g)
         {
             PushHistory(_gpuHistory, g);
+        }
+        if (fps is int f)
+        {
+            PushHistory(_fpsHistory, f);
         }
 
         Current = new SystemStatus(cpu, ram, batteryPct, isCharging, onAc, downMbps, upMbps, DateTime.Now)
@@ -106,7 +125,10 @@ public sealed class SystemStatusService : IDisposable
             GpuTempC = gpuTemp,
             CpuHistory = _cpuHistory.ToArray(),
             RamHistory = _ramHistory.ToArray(),
-            GpuHistory = _gpuHistory.Count > 0 ? _gpuHistory.ToArray() : null
+            GpuHistory = _gpuHistory.Count > 0 ? _gpuHistory.ToArray() : null,
+            Fps = fps,
+            FpsHistory = _fpsHistory.Count > 0 ? _fpsHistory.ToArray() : null,
+            FpsPermissionDenied = _sampleFps && _fpsMonitor.PermissionDenied
         };
         StatusUpdated?.Invoke(Current);
     }
@@ -298,6 +320,7 @@ public sealed class SystemStatusService : IDisposable
         if (_disposed) return;
         _disposed = true;
         _timer.Stop();
+        _fpsMonitor.Dispose();
         if (_nvmlReady)
         {
             try { nvmlShutdown(); } catch { }

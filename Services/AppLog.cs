@@ -29,7 +29,7 @@ public static class AppLog
         return $"{exception.GetType().FullName} hresult=0x{exception.HResult:X8} at {string.Join(" < ", names)}";
     }
 
-    private static void Write(string context, string details)
+    public static void Write(string context, string details)
     {
         try
         {

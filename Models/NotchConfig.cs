@@ -106,6 +106,18 @@ public enum DefaultTabMode
     Status = Widgets
 }
 
+/// <summary>
+/// Screen recording target. Presets are capped to the monitor's native size (never upscaled).
+/// </summary>
+public enum RecordingQualityPreset
+{
+    Auto60,
+    Hd1080p60,
+    Hd1080p120,
+    Qhd1440p60,
+    Uhd2160p60
+}
+
 public sealed record LauncherSlotConfig(string Label, string TargetPath);
 public sealed record WebBookmarkConfig(string Title, string Url, string AccentHex = "#FF1D6FF2");
 public sealed record WorldClockPreset(string City, string TimeZoneId, int OffsetHours, string DisplayLabel);
@@ -186,6 +198,8 @@ public sealed class NotchConfig
     public bool PillOnMaximizedWindows { get; set; } = true;
     public string FullscreenExcludedApps { get; set; } = string.Empty;
     public GameStripBackground GameStripBackground { get; set; } = GameStripBackground.Glass;
+    public bool GameStripShowFps { get; set; } = true;
+    public bool GameStripShowGpu { get; set; } = true;
     public bool GameStripShowUsageBars { get; set; } = true;
     public bool GameStripShowNetwork { get; set; } = true;
     public bool GameStripShowClock { get; set; } = true;
@@ -223,6 +237,7 @@ public sealed class NotchConfig
         WidgetKind.Battery
     };
     public List<LauncherSlotConfig> LauncherSlots { get; set; } = new();
+    public RecordingQualityPreset RecordingQualityPreset { get; set; } = RecordingQualityPreset.Auto60;
     public List<WebBookmarkConfig> WebBookmarks { get; set; } = new()
     {
         new("YT Music", "https://music.youtube.com", "#FFEF4444"),
@@ -298,7 +313,9 @@ public sealed class NotchConfig
 
     [JsonIgnore]
     public float MaxLogicalWidth =>
-        MathF.Max(EffectiveCollapsedWidth, MathF.Max(EffectiveExpandedWidth, 432f * (OpenSizePercent / 100f))) + WindowSafeMarginX;
+        MathF.Max(
+            FullscreenBehavior == FullscreenBehavior.GameStrip ? 620f : 0f,
+            MathF.Max(EffectiveCollapsedWidth, MathF.Max(EffectiveExpandedWidth, 432f * (OpenSizePercent / 100f)))) + WindowSafeMarginX;
 
     [JsonIgnore]
     public float MaxLogicalHeight
@@ -521,6 +538,7 @@ public sealed class NotchConfig
         if (!Enum.IsDefined(FullscreenBehavior)) FullscreenBehavior = FullscreenBehavior.TopEdgeHandle;
         if (!Enum.IsDefined(GameStripBackground)) GameStripBackground = GameStripBackground.Glass;
         if (!Enum.IsDefined(DefaultTab)) DefaultTab = DefaultTabMode.LastUsed;
+        if (!Enum.IsDefined(RecordingQualityPreset)) RecordingQualityPreset = RecordingQualityPreset.Auto60;
 
         SizePercent = Math.Clamp(SizePercent, 75, 140);
         OpenSizePercent = Math.Clamp(OpenSizePercent, 80, 150);

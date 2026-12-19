@@ -367,20 +367,21 @@ public sealed class FullscreenMonitorService : IDisposable
         RECT targetWork = GetMonitorWorkRect(targetMonitor);
         nint fg = GetForegroundWindow();
         const int tolerance = 8;
+        bool isGameStripMode = _config.FullscreenBehavior == FullscreenBehavior.GameStrip;
         bool allowMaximizedAsPill = _config.FullscreenBehavior is FullscreenBehavior.TopEdgeHandle or FullscreenBehavior.FloatingPill &&
                                     _config.PillOnMaximizedWindows;
 
         // 1. Check the active foreground window first (D3D fullscreen, presentations, Chrome/Brave/Edge F11, video, or maximized)
         if (fg != 0 && IsCandidateFullscreenWindow(fg, out uint fgPid) && IsWindowOnMonitor(fg, targetMonitor))
         {
-            if (IsProcessExcluded(fgPid))
+            if (IsProcessExcluded(fgPid) || (isGameStripMode && IsNonGameProcessForGameStrip(fgPid)))
             {
                 return false;
             }
 
             if (SHQueryUserNotificationState(out uint quns) == 0)
             {
-                if (quns == QUNS_RUNNING_D3D_FULL_SCREEN || quns == QUNS_PRESENTATION_MODE)
+                if (quns == QUNS_RUNNING_D3D_FULL_SCREEN || (!isGameStripMode && quns == QUNS_PRESENTATION_MODE))
                 {
                     isTrueFullscreen = true;
                     return true;
@@ -431,7 +432,7 @@ public sealed class FullscreenMonitorService : IDisposable
                 {
                     if (IsMatchingWindow(current, rect, targetMonitor, targetWork, tolerance, allowMaximizedAsPill, out bool curTrueFs))
                     {
-                        if (IsProcessExcluded(pid))
+                        if (IsProcessExcluded(pid) || (isGameStripMode && IsNonGameProcessForGameStrip(pid)))
                         {
                             return false;
                         }
@@ -549,27 +550,86 @@ public sealed class FullscreenMonitorService : IDisposable
         return pid != 0 && IsScreenshotOverlayPid(pid);
     }
 
-    internal static bool IsScreenshotOverlayPid(uint pid)
+    private const long ProcessNameCacheTtlMs = 5_000;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (string Name, long ExpiresTick)> ProcessNameCache = new();
+
+    private static string? GetCachedProcessName(uint pid)
     {
+        long now = Environment.TickCount64;
+        if (ProcessNameCache.TryGetValue(pid, out var cached) && now < cached.ExpiresTick)
+        {
+            return cached.Name;
+        }
+
+        if (ProcessNameCache.Count > 256)
+        {
+            foreach (var entry in ProcessNameCache)
+            {
+                if (now >= entry.Value.ExpiresTick)
+                {
+                    ProcessNameCache.TryRemove(entry.Key, out _);
+                }
+            }
+        }
+
         try
         {
             using Process proc = Process.GetProcessById((int)pid);
             string name = proc.ProcessName;
-            return string.Equals(name, "ScreenClippingHost", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(name, "SnippingTool", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(name, "ShareX", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(name, "Greenshot", StringComparison.OrdinalIgnoreCase);
+            ProcessNameCache[pid] = (name, now + ProcessNameCacheTtlMs);
+            return name;
         }
         catch
         {
+            ProcessNameCache[pid] = (string.Empty, now + ProcessNameCacheTtlMs);
+            return null;
+        }
+    }
+
+    internal static bool IsScreenshotOverlayPid(uint pid)
+    {
+        string? name = GetCachedProcessName(pid);
+        if (string.IsNullOrEmpty(name))
+        {
             return false;
         }
+
+        return string.Equals(name, "ScreenClippingHost", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(name, "SnippingTool", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(name, "ShareX", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(name, "Greenshot", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsForegroundScreenshotOverlay() => IsScreenshotOverlayForeground();
 
     private static bool IsWindowCloaked(nint hwnd) =>
         DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
+
+    private static readonly HashSet<string> NonGameProcessNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // Web browsers (YouTube, Twitch, Netflix, web videos, F11 reading)
+        "chrome", "msedge", "brave", "firefox", "opera", "opera_gx", "vivaldi",
+        "arc", "zen", "floorp", "waterfox", "librewolf", "thorium", "chromium", "iexplore",
+        // Video & media players
+        "vlc", "mpv", "mpc-hc", "mpc-hc64", "mpc-be", "mpc-be64",
+        "potplayermini", "potplayermini64", "potplayer", "kmplayer",
+        "video.ui", "microsoft.media.player", "wmplayer", "kodi", "plex", "stremio",
+        "netflix", "primevideo", "spotify",
+        // Presentations, documents, photo viewers, creative suites
+        "powerpnt", "winword", "excel", "acrord32", "acrobat", "sumatrapdf", "foxitpdfreader",
+        "photos", "microsoft.photos", "irfanview", "figma", "blender", "photoshop", "premiere", "afterfx",
+        // IDEs, editors, terminals, shell, chat, conferencing & streaming tools
+        "code", "devenv", "rider64", "idea64", "pycharm64", "webstorm64", "notepad++", "sublime_text",
+        "windowsterminal", "wt", "powershell", "pwsh", "cmd", "explorer",
+        "discord", "teams", "ms-teams", "zoom", "slack", "telegram", "whatsapp",
+        "obs64", "obs32", "mstsc", "anydesk", "teamviewer"
+    };
+
+    private static bool IsNonGameProcessForGameStrip(uint pid)
+    {
+        string? name = GetCachedProcessName(pid);
+        return !string.IsNullOrEmpty(name) && NonGameProcessNames.Contains(name);
+    }
 
     private bool IsProcessExcluded(uint pid)
     {
@@ -578,17 +638,14 @@ public sealed class FullscreenMonitorService : IDisposable
             return false;
         }
 
-        try
-        {
-            using var proc = Process.GetProcessById((int)pid);
-            string name = proc.ProcessName;
-            string[] tokens = _config.FullscreenExcludedApps.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            return tokens.Any(t => name.Contains(t, StringComparison.OrdinalIgnoreCase));
-        }
-        catch
+        string? name = GetCachedProcessName(pid);
+        if (string.IsNullOrEmpty(name))
         {
             return false;
         }
+
+        string[] tokens = _config.FullscreenExcludedApps.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return tokens.Any(t => name.Contains(t, StringComparison.OrdinalIgnoreCase));
     }
 
     private static bool IsWindowOnMonitor(nint hwnd, DisplayMonitorInfo target)

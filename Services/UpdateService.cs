@@ -152,6 +152,22 @@ public static class UpdateService
             return (false, "No downloadable MyNotch binary was found on this GitHub release.");
         }
 
+        if (!IsTrustedGitHubHttpsUrl(update.DownloadUrl))
+        {
+            return (false, "Update download URL is not a trusted GitHub HTTPS address.");
+        }
+
+        if (string.IsNullOrWhiteSpace(update.Sha256Url) || !IsTrustedGitHubHttpsUrl(update.Sha256Url))
+        {
+            return (false, "Release is missing a trusted SHA-256 checksum file. Update cancelled for your safety.");
+        }
+
+        string safeAssetName = Path.GetFileName(update.AssetFileName);
+        if (string.IsNullOrWhiteSpace(safeAssetName))
+        {
+            return (false, "Invalid update asset filename.");
+        }
+
         string? currentExePath = Environment.ProcessPath;
         if (string.IsNullOrWhiteSpace(currentExePath) ||
             !currentExePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
@@ -160,17 +176,27 @@ public static class UpdateService
             return (false, "Auto-install only runs from a published MyNotch.exe. Download manually from GitHub Releases.");
         }
 
+        if (!IsSafeBatchPath(currentExePath))
+        {
+            return (false, "Current executable path contains characters unsupported by the updater. Update manually from GitHub Releases.");
+        }
+
         string tempDir = Path.Combine(Path.GetTempPath(), $"MyNotch_Update_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
 
         try
         {
-            string downloadDest = Path.Combine(tempDir, update.AssetFileName);
+            string downloadDest = Path.Combine(tempDir, safeAssetName);
             progress?.Report((2, $"Downloading v{update.LatestVersion}…"));
 
             using (HttpResponseMessage resp = await Http.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
             {
                 resp.EnsureSuccessStatusCode();
+                if (resp.RequestMessage?.RequestUri is Uri finalUri && !IsTrustedGitHubHttpsUrl(finalUri.AbsoluteUri))
+                {
+                    return (false, "Update download redirected to an untrusted host. Update cancelled.");
+                }
+
                 long totalBytes = resp.Content.Headers.ContentLength ?? update.ExpectedSizeBytes;
                 await using Stream netStream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
                 await using var fs = new FileStream(downloadDest, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
@@ -200,29 +226,40 @@ public static class UpdateService
             if (downloadDest.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
             {
                 progress?.Report((90, "Extracting update package…"));
-                string extractDir = Path.Combine(tempDir, "extracted");
-                ZipFile.ExtractToDirectory(downloadDest, extractDir, overwriteFiles: true);
-                string? foundExe = Directory.EnumerateFiles(extractDir, "MyNotch.exe", SearchOption.AllDirectories).FirstOrDefault();
-                if (string.IsNullOrWhiteSpace(foundExe))
+                string extractedExe = Path.Combine(tempDir, "MyNotch_new.exe");
+                using (ZipArchive archive = ZipFile.OpenRead(downloadDest))
                 {
-                    return (false, "Downloaded ZIP did not contain MyNotch.exe.");
+                    ZipArchiveEntry? exeEntry = archive.Entries.FirstOrDefault(e =>
+                        string.Equals(Path.GetFileName(e.FullName), "MyNotch.exe", StringComparison.OrdinalIgnoreCase) &&
+                        !string.IsNullOrEmpty(e.Name));
+                    if (exeEntry is null)
+                    {
+                        return (false, "Downloaded ZIP did not contain MyNotch.exe.");
+                    }
+
+                    exeEntry.ExtractToFile(extractedExe, overwrite: true);
                 }
-                newExePath = foundExe;
+
+                newExePath = extractedExe;
             }
 
-            if (!string.IsNullOrWhiteSpace(update.Sha256Url))
+            progress?.Report((94, "Verifying SHA-256 integrity…"));
+            string shaText = await Http.GetStringAsync(update.Sha256Url, ct).ConfigureAwait(false);
+            string expectedHash = ExtractHexHash(shaText);
+            if (string.IsNullOrWhiteSpace(expectedHash) || expectedHash.Length != 64)
             {
-                progress?.Report((94, "Verifying SHA-256 integrity…"));
-                string shaText = await Http.GetStringAsync(update.Sha256Url, ct).ConfigureAwait(false);
-                string expectedHash = ExtractHexHash(shaText);
-                if (!string.IsNullOrWhiteSpace(expectedHash))
-                {
-                    string actualHash = ComputeFileSha256(newExePath);
-                    if (!string.Equals(expectedHash, actualHash, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return (false, "SHA-256 verification failed. Update cancelled for your safety.");
-                    }
-                }
+                return (false, "SHA-256 checksum file was empty or malformed. Update cancelled for your safety.");
+            }
+
+            string actualHash = ComputeFileSha256(newExePath);
+            if (!string.Equals(expectedHash, actualHash, StringComparison.OrdinalIgnoreCase))
+            {
+                return (false, "SHA-256 verification failed. Update cancelled for your safety.");
+            }
+
+            if (!IsSafeBatchPath(newExePath) || !IsSafeBatchPath(tempDir))
+            {
+                return (false, "Temporary update path contains unsupported characters. Update cancelled.");
             }
 
             progress?.Report((98, "Applying update and restarting MyNotch…"));
@@ -327,6 +364,32 @@ public static class UpdateService
     {
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         return Convert.ToHexString(SHA256.HashData(fs));
+    }
+
+    private static bool IsTrustedGitHubHttpsUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps)
+        {
+            return false;
+        }
+
+        string host = uri.Host;
+        return string.Equals(host, "github.com", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(host, "api.github.com", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsSafeBatchPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        foreach (char ch in path)
+        {
+            if (ch < 0x20 || ch is '"' or '&' or '|' or '<' or '>' or '^' or '%')
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static void TryDeleteDir(string dir)

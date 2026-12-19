@@ -350,11 +350,13 @@ public sealed class WebDrawerService : IDisposable
                 HashSet<nint> existingWindows = SnapshotVisibleBrowserWindows();
                 int initW = (int)MathF.Round(396f * target.DpiScale);
                 int initH = (int)MathF.Round(660f * target.DpiScale);
-                Process.Start(new ProcessStartInfo(browserExe)
+                var psi = new ProcessStartInfo(browserExe)
                 {
-                    Arguments = $"--app=\"{normalized}\" --window-size={initW},{initH}",
                     UseShellExecute = false
-                });
+                };
+                psi.ArgumentList.Add($"--app={normalized}");
+                psi.ArgumentList.Add($"--window-size={initW},{initH}");
+                Process.Start(psi);
                 _ = EnforceCompactDrawerSizeAndTrackAsync(siteKey, existingWindows, target);
                 return;
             }
@@ -1065,7 +1067,16 @@ public sealed class WebDrawerService : IDisposable
             }));
             controls.Children.Add(MakeChromeBtn("M9.5 3.5 H12.5 V6.5 M12.2 3.8 L7 9 M6.5 4.5 H4.8 A1.3 1.3 0 0 0 3.5 5.8 V11.2 A1.3 1.3 0 0 0 4.8 12.5 H10.2 A1.3 1.3 0 0 0 11.5 11.2 V9.5", "Open in browser", () =>
             {
-                try { Process.Start(new ProcessStartInfo(_webView?.Source?.ToString() ?? _url) { UseShellExecute = true }); } catch { }
+                try
+                {
+                    string candidate = _webView?.Source?.ToString() ?? _url;
+                    if (Uri.TryCreate(candidate, UriKind.Absolute, out Uri? safeUri) &&
+                        (safeUri.Scheme == Uri.UriSchemeHttp || safeUri.Scheme == Uri.UriSchemeHttps))
+                    {
+                        Process.Start(new ProcessStartInfo(safeUri.AbsoluteUri) { UseShellExecute = true });
+                    }
+                }
+                catch { }
             }));
             controls.Children.Add(new Border
             {

@@ -46,7 +46,8 @@ public partial class SettingsWindow : Window
     private bool _initialUiReady;
     private bool _isAppShuttingDown;
 
-    private sealed record ComboOption<T>(T Value, string Label)
+    [System.Reflection.Obfuscation(Exclude = true, ApplyToMembers = true)]
+    public sealed record ComboOption<T>(T Value, string Label)
     {
         public FontFamily? PreviewFontFamily { get; init; }
 
@@ -594,14 +595,23 @@ public partial class SettingsWindow : Window
             new ComboOption<MusicAppRuleMode>(MusicAppRuleMode.OnlyListedApps, "Only Listed Apps")
         };
 
+        RecordingQualityCombo.ItemsSource = new[]
+        {
+            new ComboOption<RecordingQualityPreset>(RecordingQualityPreset.Auto60, "Auto (native · 60 fps)"),
+            new ComboOption<RecordingQualityPreset>(RecordingQualityPreset.Hd1080p60, "1080p · 60 fps (~12 Mbps)"),
+            new ComboOption<RecordingQualityPreset>(RecordingQualityPreset.Hd1080p120, "1080p · 120 fps (~22 Mbps)"),
+            new ComboOption<RecordingQualityPreset>(RecordingQualityPreset.Qhd1440p60, "1440p · 60 fps (~20 Mbps)"),
+            new ComboOption<RecordingQualityPreset>(RecordingQualityPreset.Uhd2160p60, "4K (2160p) · 60 fps (~35 Mbps)")
+        };
+
         FontCombo.ItemsSource = new[]
         {
-            new ComboOption<string>("Segoe UI", "Segoe UI (Default)"),
-            new ComboOption<string>("Segoe UI Variable", "Segoe UI Variable"),
-            new ComboOption<string>("Bahnschrift", "Bahnschrift"),
-            new ComboOption<string>("Calibri", "Calibri"),
-            new ComboOption<string>("Cascadia Mono", "Cascadia Mono"),
-            new ComboOption<string>("Consolas", "Consolas")
+            new ComboOption<string>("Segoe UI", "Segoe UI (Default)") { PreviewFontFamily = new FontFamily("Segoe UI") },
+            new ComboOption<string>("Segoe UI Variable", "Segoe UI Variable") { PreviewFontFamily = new FontFamily("Segoe UI Variable") },
+            new ComboOption<string>("Bahnschrift", "Bahnschrift") { PreviewFontFamily = new FontFamily("Bahnschrift") },
+            new ComboOption<string>("Calibri", "Calibri") { PreviewFontFamily = new FontFamily("Calibri") },
+            new ComboOption<string>("Cascadia Mono", "Cascadia Mono") { PreviewFontFamily = new FontFamily("Cascadia Mono") },
+            new ComboOption<string>("Consolas", "Consolas") { PreviewFontFamily = new FontFamily("Consolas") }
         };
 
         LyricsFontCombo.ItemsSource = new[]
@@ -720,6 +730,7 @@ public partial class SettingsWindow : Window
         // General page
         LaunchOnStartupCheck.IsChecked = cfg.LaunchOnStartup;
         SelectComboValue(DefaultTabCombo, cfg.DefaultTab);
+        SelectComboValue(RecordingQualityCombo, cfg.RecordingQualityPreset);
         ModWebCheck.IsChecked = cfg.EnableWebModule;
         ModAgentsCheck.IsChecked = cfg.EnableAgentsModule;
         ModShelfCheck.IsChecked = cfg.EnableShelfModule;
@@ -766,6 +777,8 @@ public partial class SettingsWindow : Window
 
         StripGlassRadio.IsChecked = cfg.GameStripBackground == GameStripBackground.Glass;
         StripNumbersRadio.IsChecked = cfg.GameStripBackground == GameStripBackground.NumbersOnly;
+        StripFpsCheck.IsChecked = cfg.GameStripShowFps;
+        StripGpuCheck.IsChecked = cfg.GameStripShowGpu;
         StripUsageBarsCheck.IsChecked = cfg.GameStripShowUsageBars;
         StripNetworkCheck.IsChecked = cfg.GameStripShowNetwork;
         StripClockCheck.IsChecked = cfg.GameStripShowClock;
@@ -935,6 +948,7 @@ public partial class SettingsWindow : Window
         _workingConfig.LaunchOnStartup = LaunchOnStartupCheck.IsChecked == true;
         _workingConfig.EnableGlassTaskbar = false;
         _workingConfig.DefaultTab = GetComboValue(DefaultTabCombo, DefaultTabMode.LastUsed);
+        _workingConfig.RecordingQualityPreset = GetComboValue(RecordingQualityCombo, RecordingQualityPreset.Auto60);
         _workingConfig.EnableWebModule = ModWebCheck.IsChecked == true;
         _workingConfig.EnableAgentsModule = ModAgentsCheck.IsChecked == true;
         _workingConfig.EnableShelfModule = ModShelfCheck.IsChecked == true;
@@ -996,6 +1010,8 @@ public partial class SettingsWindow : Window
         _workingConfig.GameStripBackground = StripNumbersRadio.IsChecked == true
             ? GameStripBackground.NumbersOnly
             : GameStripBackground.Glass;
+        _workingConfig.GameStripShowFps = StripFpsCheck.IsChecked == true;
+        _workingConfig.GameStripShowGpu = StripGpuCheck.IsChecked == true;
         _workingConfig.GameStripShowUsageBars = StripUsageBarsCheck.IsChecked == true;
         _workingConfig.GameStripShowNetwork = StripNetworkCheck.IsChecked == true;
         _workingConfig.GameStripShowClock = StripClockCheck.IsChecked == true;

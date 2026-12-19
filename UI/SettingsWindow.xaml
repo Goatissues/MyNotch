@@ -1676,6 +1676,22 @@
                                             <RadioButton x:Name="CaptureHiddenRadio" Content="Always hidden" Style="{StaticResource SegmentedPillRadio}" Checked="ControlChanged" />
                                         </StackPanel>
                                     </Border>
+
+                                    <Border Style="{StaticResource RowDivider}" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Recording quality" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock Text="Auto records at your display's native size and 60 fps. Presets never upscale: a 1080p display stays at 1080p, and a 4K preset on a 1440p display records 1440p. If an encoder cannot run a preset, MyNotch steps down automatically and logs the fallback to app.log."
+                                                       Style="{StaticResource SettingDesc}" />
+                                        </StackPanel>
+                                        <ComboBox x:Name="RecordingQualityCombo" Grid.Column="1" VerticalAlignment="Center"
+                                                  SelectionChanged="ComboSelectionChanged" />
+                                    </Grid>
                                 </StackPanel>
                             </Border>
 
@@ -1959,7 +1975,15 @@
                                                        Style="{StaticResource SettingDesc}" />
                                         </StackPanel>
                                         <ComboBox x:Name="FontCombo" Grid.Column="1" VerticalAlignment="Center"
-                                                  SelectionChanged="ComboSelectionChanged" />
+                                                  SelectionChanged="ComboSelectionChanged">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding Label}"
+                                                               FontFamily="{Binding PreviewFontFamily}"
+                                                               VerticalAlignment="Center" />
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
                                     </Grid>
 
                                     <Border Style="{StaticResource RowDivider}" />
@@ -1975,7 +1999,15 @@
                                                        Style="{StaticResource SettingDesc}" />
                                         </StackPanel>
                                         <ComboBox x:Name="LyricsFontCombo" Grid.Column="1" VerticalAlignment="Center"
-                                                  SelectionChanged="ComboSelectionChanged" />
+                                                  SelectionChanged="ComboSelectionChanged">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding Label}"
+                                                               FontFamily="{Binding PreviewFontFamily}"
+                                                               VerticalAlignment="Center" />
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
                                     </Grid>
                                 </StackPanel>
                             </Border>
@@ -2262,7 +2294,7 @@
 
                             <TextBlock Text="SLIM GAME STRIP" Style="{StaticResource SectionLabel}" />
 
-                            <Border Style="{StaticResource CardBorder}" Tag="game strip telemetry cpu ram network clock glass numbers">
+                            <Border Style="{StaticResource CardBorder}" Tag="game strip telemetry fps gpu cpu ram sparkline network clock glass numbers">
                                 <StackPanel>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -2283,7 +2315,12 @@
 
                                     <Border Style="{StaticResource RowDivider}" />
 
-                                    <CheckBox x:Name="StripUsageBarsCheck" Content="Show CPU and RAM usage bars" Margin="0,0,0,4"
+                                    <CheckBox x:Name="StripFpsCheck" Content="Show live FPS counter (anti-cheat-safe ETW)" Margin="0,0,0,4"
+                                              ToolTip="Uses Windows DXGI/D3D9 ETW events with zero game injection. Requires Administrator or Performance Log Users group."
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+                                    <CheckBox x:Name="StripGpuCheck" Content="Show GPU load and temperature" Margin="0,0,0,4"
+                                              Checked="ControlChanged" Unchecked="ControlChanged" />
+                                    <CheckBox x:Name="StripUsageBarsCheck" Content="Show live sparklines and RAM ring" Margin="0,0,0,4"
                                               Checked="ControlChanged" Unchecked="ControlChanged" />
                                     <CheckBox x:Name="StripNetworkCheck" Content="Show live network download speed" Margin="0,0,0,4"
                                               Checked="ControlChanged" Unchecked="ControlChanged" />
