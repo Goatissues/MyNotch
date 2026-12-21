@@ -76,14 +76,17 @@ public sealed class TaskbarAppService : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly DispatcherTimer _pollTimer;
     private readonly Dictionary<string, SKImage> _iconCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _iconCacheLock = new();
     private readonly Dictionary<string, SKImage> _startIconCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<PinnedAppRecord> _pins = new();
     private readonly object _startAppsLock = new();
     private readonly int _selfPid = Environment.ProcessId;
-    private readonly StringBuilder _classBuffer = new(128);
+    private int _refreshRunning;
+    private int _refreshQueued;
 
     private List<StartMenuAppEntry> _startMenuApps = new();
     private bool _startMenuLoaded;
+    private int _startMenuLoading;
     private string _lastFingerprint = string.Empty;
     private bool _nativeTaskbarHidden;
     private bool _watchdogStarted;
@@ -113,10 +116,6 @@ public sealed class TaskbarAppService : IDisposable
             Interval = TimeSpan.FromMilliseconds(450)
         };
         _pollTimer.Tick += (_, _) => Refresh();
-        _pollTimer.Start();
-
-        Refresh();
-        _ = LoadStartMenuAppsAsync();
     }
 
     public IReadOnlyList<StartMenuAppEntry> GetStartMenuApps()
@@ -200,6 +199,10 @@ public sealed class TaskbarAppService : IDisposable
 
     private async Task LoadStartMenuAppsAsync()
     {
+        if (_disposed || Interlocked.CompareExchange(ref _startMenuLoading, 1, 0) != 0)
+        {
+            return;
+        }
         try
         {
             List<(string Name, string Target, bool Essential, SKImage? Icon)> scanned = await Task.Run(() =>
@@ -331,6 +334,10 @@ public sealed class TaskbarAppService : IDisposable
         {
             AppLog.Write("Scan Start Menu shortcuts", ex);
         }
+        finally
+        {
+            Volatile.Write(ref _startMenuLoading, 0);
+        }
     }
 
     private static bool IsNoiseShortcut(string name)
@@ -373,6 +380,10 @@ public sealed class TaskbarAppService : IDisposable
                 _pollTimer.Start();
             }
             Refresh();
+            if (!_startMenuLoaded && _startMenuApps.Count == 0)
+            {
+                _ = LoadStartMenuAppsAsync();
+            }
         }
         else
         {
@@ -380,6 +391,7 @@ public sealed class TaskbarAppService : IDisposable
             {
                 _pollTimer.Stop();
             }
+            _lastFingerprint = string.Empty;
             ClearPreviewCache();
             RestoreNativeTaskbar();
         }
@@ -746,166 +758,195 @@ public sealed class TaskbarAppService : IDisposable
             return;
         }
 
-        nint foreground = GetForegroundWindow();
-        var runningWindows = new List<(nint Hwnd, nint IconHwnd, string Title, string ExePath, bool Active, bool Minimized)>();
-
-        EnumWindows((hwnd, _) =>
+        if (Interlocked.CompareExchange(ref _refreshRunning, 1, 0) != 0)
         {
-            if (!IsTaskbarEligibleWindow(hwnd, out string className))
-            {
-                return true;
-            }
-
-            GetWindowThreadProcessId(hwnd, out uint pid);
-            if (pid == 0 || pid == _selfPid)
-            {
-                return true;
-            }
-
-            string title = GetWindowTitle(hwnd);
-            if (string.IsNullOrWhiteSpace(title))
-            {
-                return true;
-            }
-
-            nint iconHwnd = hwnd;
-            string exePath = string.Empty;
-
-            if (string.Equals(className, "ApplicationFrameWindow", StringComparison.OrdinalIgnoreCase))
-            {
-                (nint childHwnd, uint childPid) = FindHostedAppChild(hwnd, pid);
-                if (childPid != 0 && childPid != pid)
-                {
-                    exePath = TryGetProcessExePath(childPid);
-                    if (childHwnd != 0)
-                    {
-                        iconHwnd = childHwnd;
-                    }
-                }
-                else
-                {
-                    return true;
-                }
-            }
-
-            if (string.IsNullOrWhiteSpace(exePath))
-            {
-                exePath = TryGetProcessExePath(pid);
-            }
-
-            if (string.IsNullOrWhiteSpace(exePath))
-            {
-                return true;
-            }
-
-            runningWindows.Add((hwnd, iconHwnd, title, exePath, hwnd == foreground, IsIconic(hwnd)));
-            return true;
-        }, 0);
-
-        // Build unified list: pinned apps first (attached to their running window if open), then unpinned running apps
-        var items = new List<TaskbarAppItem>();
-        var matchedHwnds = new HashSet<nint>();
-
-        foreach (PinnedAppRecord pin in _pins)
-        {
-            var running = runningWindows.FirstOrDefault(w =>
-                !matchedHwnds.Contains(w.Hwnd) &&
-                string.Equals(w.ExePath, pin.ExePath, StringComparison.OrdinalIgnoreCase));
-
-            if (running.Hwnd != 0)
-            {
-                matchedHwnds.Add(running.Hwnd);
-                items.Add(new TaskbarAppItem(
-                    Key: $"pin:{pin.ExePath}",
-                    DisplayName: pin.DisplayName,
-                    WindowTitle: running.Title,
-                    ExePath: pin.ExePath,
-                    WindowHandle: running.Hwnd,
-                    IsRunning: true,
-                    IsActive: running.Active,
-                    IsMinimized: running.Minimized,
-                    IsPinned: true,
-                    Icon: GetOrExtractIcon(running.IconHwnd, running.Hwnd, pin.ExePath)));
-            }
-            else
-            {
-                items.Add(new TaskbarAppItem(
-                    Key: $"pin:{pin.ExePath}",
-                    DisplayName: pin.DisplayName,
-                    WindowTitle: pin.DisplayName,
-                    ExePath: pin.ExePath,
-                    WindowHandle: 0,
-                    IsRunning: false,
-                    IsActive: false,
-                    IsMinimized: false,
-                    IsPinned: true,
-                    Icon: GetOrExtractIcon(0, 0, pin.ExePath)));
-            }
-        }
-
-        // Group remaining running windows by executable so multi-window apps stay tidy
-        var seenUnpinnedExes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var w in runningWindows)
-        {
-            if (matchedHwnds.Contains(w.Hwnd))
-            {
-                continue;
-            }
-
-            if (!seenUnpinnedExes.Add(w.ExePath))
-            {
-                continue;
-            }
-
-            string friendly = Path.GetFileNameWithoutExtension(w.ExePath);
-            if (string.IsNullOrWhiteSpace(friendly) ||
-                string.Equals(friendly, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase))
-            {
-                friendly = w.Title;
-            }
-            else
-            {
-                friendly = char.ToUpperInvariant(friendly[0]) + friendly[1..];
-            }
-
-            if (friendly.EndsWith(".Root", StringComparison.OrdinalIgnoreCase) && friendly.Length > 5)
-            {
-                friendly = friendly[..^5];
-            }
-
-            items.Add(new TaskbarAppItem(
-                Key: $"run:{w.ExePath}",
-                DisplayName: friendly,
-                WindowTitle: w.Title,
-                ExePath: w.ExePath,
-                WindowHandle: w.Hwnd,
-                IsRunning: true,
-                IsActive: w.Active,
-                IsMinimized: w.Minimized,
-                IsPinned: false,
-                Icon: GetOrExtractIcon(w.IconHwnd, w.Hwnd, w.ExePath)));
-        }
-
-        var fp = new StringBuilder(items.Count * 32);
-        foreach (TaskbarAppItem it in items)
-        {
-            fp.Append(it.Key).Append('|').Append(it.IsRunning ? '1' : '0')
-              .Append(it.IsActive ? '1' : '0').Append(it.IsMinimized ? '1' : '0')
-              .Append('|').Append(it.WindowTitle).Append(';');
-        }
-
-        string nextFp = fp.ToString();
-        if (string.Equals(nextFp, _lastFingerprint, StringComparison.Ordinal))
-        {
+            Volatile.Write(ref _refreshQueued, 1);
             return;
         }
 
-        _lastFingerprint = nextFp;
-        Current = new TaskbarSnapshot(items);
-        SnapshotChanged?.Invoke(Current);
+        PinnedAppRecord[] pinsSnap = _pins.ToArray();
+        _ = Task.Run(() => RunBackgroundRefresh(pinsSnap));
     }
 
-    private bool IsTaskbarEligibleWindow(nint hwnd, out string className)
+    private void RunBackgroundRefresh(PinnedAppRecord[] pinsSnap)
+    {
+        try
+        {
+            if (_disposed) return;
+
+            var classBuf = new StringBuilder(128);
+            nint foreground = GetForegroundWindow();
+            var runningWindows = new List<(nint Hwnd, nint IconHwnd, string Title, string ExePath, bool Active, bool Minimized)>();
+
+            EnumWindows((hwnd, _) =>
+            {
+                if (!IsTaskbarEligibleWindow(hwnd, classBuf, out string className))
+                {
+                    return true;
+                }
+
+                GetWindowThreadProcessId(hwnd, out uint pid);
+                if (pid == 0 || pid == _selfPid)
+                {
+                    return true;
+                }
+
+                string title = GetWindowTitle(hwnd);
+                if (string.IsNullOrWhiteSpace(title))
+                {
+                    return true;
+                }
+
+                nint iconHwnd = hwnd;
+                string exePath = string.Empty;
+
+                if (string.Equals(className, "ApplicationFrameWindow", StringComparison.OrdinalIgnoreCase))
+                {
+                    (nint childHwnd, uint childPid) = FindHostedAppChild(hwnd, pid);
+                    if (childPid != 0 && childPid != pid)
+                    {
+                        exePath = TryGetProcessExePath(childPid);
+                        if (childHwnd != 0)
+                        {
+                            iconHwnd = childHwnd;
+                        }
+                    }
+                    else
+                    {
+                        return true;
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(exePath))
+                {
+                    exePath = TryGetProcessExePath(pid);
+                }
+
+                if (string.IsNullOrWhiteSpace(exePath))
+                {
+                    return true;
+                }
+
+                runningWindows.Add((hwnd, iconHwnd, title, exePath, hwnd == foreground, IsIconic(hwnd)));
+                return true;
+            }, 0);
+
+            var items = new List<TaskbarAppItem>();
+            var matchedHwnds = new HashSet<nint>();
+
+            foreach (PinnedAppRecord pin in pinsSnap)
+            {
+                var running = runningWindows.FirstOrDefault(w =>
+                    !matchedHwnds.Contains(w.Hwnd) &&
+                    string.Equals(w.ExePath, pin.ExePath, StringComparison.OrdinalIgnoreCase));
+
+                if (running.Hwnd != 0)
+                {
+                    matchedHwnds.Add(running.Hwnd);
+                    items.Add(new TaskbarAppItem(
+                        Key: $"pin:{pin.ExePath}",
+                        DisplayName: pin.DisplayName,
+                        WindowTitle: running.Title,
+                        ExePath: pin.ExePath,
+                        WindowHandle: running.Hwnd,
+                        IsRunning: true,
+                        IsActive: running.Active,
+                        IsMinimized: running.Minimized,
+                        IsPinned: true,
+                        Icon: GetOrExtractIcon(running.IconHwnd, running.Hwnd, pin.ExePath)));
+                }
+                else
+                {
+                    items.Add(new TaskbarAppItem(
+                        Key: $"pin:{pin.ExePath}",
+                        DisplayName: pin.DisplayName,
+                        WindowTitle: pin.DisplayName,
+                        ExePath: pin.ExePath,
+                        WindowHandle: 0,
+                        IsRunning: false,
+                        IsActive: false,
+                        IsMinimized: false,
+                        IsPinned: true,
+                        Icon: GetOrExtractIcon(0, 0, pin.ExePath)));
+                }
+            }
+
+            var seenUnpinnedExes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var w in runningWindows)
+            {
+                if (matchedHwnds.Contains(w.Hwnd) || !seenUnpinnedExes.Add(w.ExePath))
+                {
+                    continue;
+                }
+
+                string friendly = Path.GetFileNameWithoutExtension(w.ExePath);
+                if (string.IsNullOrWhiteSpace(friendly) ||
+                    string.Equals(friendly, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase))
+                {
+                    friendly = w.Title;
+                }
+                else
+                {
+                    friendly = char.ToUpperInvariant(friendly[0]) + friendly[1..];
+                }
+
+                if (friendly.EndsWith(".Root", StringComparison.OrdinalIgnoreCase) && friendly.Length > 5)
+                {
+                    friendly = friendly[..^5];
+                }
+
+                items.Add(new TaskbarAppItem(
+                    Key: $"run:{w.ExePath}",
+                    DisplayName: friendly,
+                    WindowTitle: w.Title,
+                    ExePath: w.ExePath,
+                    WindowHandle: w.Hwnd,
+                    IsRunning: true,
+                    IsActive: w.Active,
+                    IsMinimized: w.Minimized,
+                    IsPinned: false,
+                    Icon: GetOrExtractIcon(w.IconHwnd, w.Hwnd, w.ExePath)));
+            }
+
+            var fp = new StringBuilder(items.Count * 32);
+            foreach (TaskbarAppItem it in items)
+            {
+                fp.Append(it.Key).Append('|').Append(it.IsRunning ? '1' : '0')
+                  .Append(it.IsActive ? '1' : '0').Append(it.IsMinimized ? '1' : '0')
+                  .Append('|').Append(it.WindowTitle).Append(';');
+            }
+
+            string nextFp = fp.ToString();
+            if (_disposed || string.Equals(nextFp, _lastFingerprint, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _ = _dispatcher.BeginInvoke(() =>
+            {
+                if (_disposed || string.Equals(nextFp, _lastFingerprint, StringComparison.Ordinal))
+                {
+                    return;
+                }
+                _lastFingerprint = nextFp;
+                Current = new TaskbarSnapshot(items);
+                SnapshotChanged?.Invoke(Current);
+            });
+        }
+        catch
+        {
+        }
+        finally
+        {
+            Volatile.Write(ref _refreshRunning, 0);
+            if (!_disposed && Interlocked.Exchange(ref _refreshQueued, 0) == 1)
+            {
+                _ = _dispatcher.BeginInvoke(Refresh);
+            }
+        }
+    }
+
+    private static bool IsTaskbarEligibleWindow(nint hwnd, StringBuilder classBuf, out string className)
     {
         className = string.Empty;
         if (!IsWindowVisible(hwnd))
@@ -935,11 +976,11 @@ public sealed class TaskbarAppService : IDisposable
             return false;
         }
 
-        _classBuffer.Clear();
-        int clsLen = GetClassName(hwnd, _classBuffer, _classBuffer.Capacity);
+        classBuf.Clear();
+        int clsLen = GetClassName(hwnd, classBuf, classBuf.Capacity);
         if (clsLen > 0)
         {
-            className = _classBuffer.ToString();
+            className = classBuf.ToString();
             if (ExcludedWindowClasses.Contains(className))
             {
                 return false;
@@ -1008,9 +1049,15 @@ public sealed class TaskbarAppService : IDisposable
 
     private SKImage? GetOrExtractIcon(nint primaryHwnd, nint fallbackHwnd, string exePath)
     {
-        if (!string.IsNullOrWhiteSpace(exePath) && _iconCache.TryGetValue(exePath, out SKImage? cached))
+        if (!string.IsNullOrWhiteSpace(exePath))
         {
-            return cached;
+            lock (_iconCacheLock)
+            {
+                if (_iconCache.TryGetValue(exePath, out SKImage? cached))
+                {
+                    return cached;
+                }
+            }
         }
 
         SKImage? img = null;
@@ -1032,7 +1079,15 @@ public sealed class TaskbarAppService : IDisposable
 
         if (img is not null && !string.IsNullOrWhiteSpace(exePath))
         {
-            _iconCache[exePath] = img;
+            lock (_iconCacheLock)
+            {
+                if (_iconCache.TryGetValue(exePath, out SKImage? existing))
+                {
+                    img.Dispose();
+                    return existing;
+                }
+                _iconCache[exePath] = img;
+            }
         }
 
         return img;
@@ -1330,11 +1385,14 @@ public sealed class TaskbarAppService : IDisposable
         RestoreNativeTaskbar();
         ClearPreviewCache();
 
-        foreach (SKImage img in _iconCache.Values)
+        lock (_iconCacheLock)
         {
-            img.Dispose();
+            foreach (SKImage img in _iconCache.Values)
+            {
+                img.Dispose();
+            }
+            _iconCache.Clear();
         }
-        _iconCache.Clear();
 
         foreach (SKImage img in _startIconCache.Values)
         {

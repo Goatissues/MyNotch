@@ -124,14 +124,11 @@ public sealed class ClipboardHistoryService : IDisposable
             {
                 byte[]? png = ReadProtectedImage(imgPath);
                 if (png is null) return;
-                var bmp = new BitmapImage();
-                using var ms = new MemoryStream(png);
-                bmp.BeginInit();
-                bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.StreamSource = ms;
-                bmp.EndInit();
-                bmp.Freeze();
-                Clipboard.SetImage(bmp);
+                BitmapImage? bmp = TryDecodeClipboardBitmap(png);
+                if (bmp is not null)
+                {
+                    Clipboard.SetImage(bmp);
+                }
             }
             else if (item.Category == ClipboardCategoryFilter.Files && item.FilePaths.Count > 0)
             {
@@ -161,6 +158,45 @@ public sealed class ClipboardHistoryService : IDisposable
         catch (Exception ex)
         {
             AppLog.Write("Copy clipboard history entry", ex);
+        }
+    }
+
+    private static BitmapImage? TryDecodeClipboardBitmap(byte[] bytes)
+    {
+        try
+        {
+            var bmp = new BitmapImage();
+            using var ms = new MemoryStream(bytes);
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.StreamSource = ms;
+            bmp.EndInit();
+            bmp.Freeze();
+            return bmp;
+        }
+        catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or COMException)
+        {
+            // Fallback for WebP/AVIF or WIC-unsupported blobs: normalize to standard PNG via SkiaSharp.
+            try
+            {
+                using SKImage? skImg = SKImage.FromEncodedData(bytes);
+                if (skImg is null) return null;
+                using SKData? pngData = skImg.Encode(SKEncodedImageFormat.Png, 100);
+                if (pngData is null) return null;
+
+                var bmp = new BitmapImage();
+                using var ms = new MemoryStream(pngData.ToArray());
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.StreamSource = ms;
+                bmp.EndInit();
+                bmp.Freeze();
+                return bmp;
+            }
+            catch
+            {
+                return null;
+            }
         }
     }
 

@@ -39,6 +39,7 @@ public sealed class FullscreenMonitorService : IDisposable
     private long _fullscreenExitCandidateTicks;
     private long _overlapExitCandidateTicks;
     private long _lastLocationEvalTicks;
+    private long _lastTopmostPingTicks;
     private Func<IReadOnlyList<(int Left, int Top, int Right, int Bottom)>>? _extraRectsProvider;
     private bool _disposed;
 
@@ -114,8 +115,10 @@ public sealed class FullscreenMonitorService : IDisposable
             _fullscreenExitCandidateTicks = 0;
             bool wasActive = IsFullscreenActive;
             SetFullscreenState(true, trueFullscreen);
-            if (wasActive)
+            long nowTicks = Stopwatch.GetTimestamp();
+            if (!wasActive || (nowTicks - _lastTopmostPingTicks) / (double)Stopwatch.Frequency >= 2.5)
             {
+                _lastTopmostPingTicks = nowTicks;
                 FullscreenEnsureTopmostRequested?.Invoke();
             }
             return;
@@ -350,6 +353,10 @@ public sealed class FullscreenMonitorService : IDisposable
             _lastLocationEvalTicks = now;
         }
 
+        if (eventType == EVENT_SYSTEM_FOREGROUND && IsFullscreenActive)
+        {
+            _lastTopmostPingTicks = 0; // Re-verify topmost immediately on foreground transitions.
+        }
         try
         {
             EvaluateNow();

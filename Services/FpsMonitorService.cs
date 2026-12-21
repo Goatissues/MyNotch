@@ -35,11 +35,20 @@ public sealed class FpsMonitorService : IDisposable
     private const uint ProcessTraceModeEventRecord = 0x10000000;
     private const ulong InvalidProcessTraceHandle = unchecked((ulong)-1);
 
+    private const int RingCapacity = 1024;
+    private const int RingMask = RingCapacity - 1;
+    private const int MaxDeltaSamples = 512;
+    private const double MinWindowSeconds = 0.20;
+    private const double SampleWindowSeconds = 1.25;
+    private const double MaxValidFrameMs = 250.0;
+
     private readonly object _lifecycleLock = new();
-    private readonly object _countsLock = new();
     private readonly uint _selfPid = (uint)Environment.ProcessId;
-    private readonly PidCounter[] _pidCounters = new PidCounter[16];
-    private int _pidCounterCount;
+    private readonly long[] _targetRing = new long[RingCapacity];
+    private readonly long[] _fallbackRing = new long[RingCapacity];
+    private readonly FallbackCandidate[] _fallbackCandidates = new FallbackCandidate[4];
+    private readonly double[] _deltaScratch = new double[MaxDeltaSamples];
+    private readonly System.Text.StringBuilder _procNameBuf = new(64);
 
     // Keep callback delegate alive for the lifetime of the service to prevent GC collection during ProcessTrace.
     private readonly EventRecordCallback _eventCallback;
@@ -47,7 +56,13 @@ public sealed class FpsMonitorService : IDisposable
     private ulong _sessionHandle;
     private ulong _traceHandle = InvalidProcessTraceHandle;
     private Thread? _traceThread;
-    private long _lastSampleTimestamp;
+    private long _targetRingWriteSeq;
+    private long _fallbackRingWriteSeq;
+    private uint _targetPid;
+    private uint _fallbackPid;
+    private uint _dwmPid;
+    private uint _explorerPid;
+    private long _lastShellPidRefreshTicks;
     private bool _active;
     private bool _permissionDenied;
     private bool _loggedPermissionHint;
@@ -58,6 +73,7 @@ public sealed class FpsMonitorService : IDisposable
     public FpsMonitorService()
     {
         _eventCallback = OnEventRecord;
+        RefreshExcludedShellPids();
     }
 
     public void SetActive(bool active)
@@ -81,65 +97,123 @@ public sealed class FpsMonitorService : IDisposable
     }
 
     /// <summary>
-    /// Samples the average FPS since the previous call for the active foreground process
-    /// (or highest-presenting non-system process if the foreground window delegates rendering).
-    /// Returns null when no active frame presentation was observed or ETW is inactive.
+    /// Samples Avg FPS, 1% Low FPS, and median frametime (ms) from lock-free ETW DXGI/D3D9 Present timestamps.
+    /// Runs off the UI thread with zero allocations.
     /// </summary>
-    public int? SampleFps()
+    public (int? Fps, int? OnePercentLowFps, float? FrameTimeMs) SampleMetrics()
     {
         if (!_active || Volatile.Read(ref _permissionDenied) || _disposed)
         {
-            return null;
+            return (null, null, null);
         }
 
-        long now = Stopwatch.GetTimestamp();
-        uint foregroundPid = GetForegroundProcessId();
-
-        int fgFrames = 0;
-        int topFrames = 0;
-        long prevTs;
-
-        lock (_countsLock)
+        RefreshTargetPid();
+        long nowQpc = Stopwatch.GetTimestamp();
+        long freq = Stopwatch.Frequency;
+        if (freq <= 0)
         {
-            prevTs = _lastSampleTimestamp;
-            _lastSampleTimestamp = now;
+            return (null, null, null);
+        }
 
-            for (int i = 0; i < _pidCounterCount; i++)
+        var primary = AnalyzeRing(_targetRing, ref _targetRingWriteSeq, nowQpc, freq);
+        if (primary.Fps is int pFps && primary.PresentCount >= 2)
+        {
+            return (pFps, primary.OnePercentLowFps, primary.FrameTimeMs);
+        }
+
+        var fallback = AnalyzeRing(_fallbackRing, ref _fallbackRingWriteSeq, nowQpc, freq);
+        if (fallback.Fps is int fFps && fallback.PresentCount >= 12)
+        {
+            return (fFps, fallback.OnePercentLowFps, fallback.FrameTimeMs);
+        }
+
+        return (null, null, null);
+    }
+
+    public int? SampleFps() => SampleMetrics().Fps;
+
+    private (int? Fps, int? OnePercentLowFps, float? FrameTimeMs, int PresentCount) AnalyzeRing(
+        long[] ring,
+        ref long writeSeqField,
+        long nowQpc,
+        long freq)
+    {
+        long latestSeq = Volatile.Read(ref writeSeqField);
+        if (latestSeq <= 1)
+        {
+            return (null, null, null, 0);
+        }
+
+        long windowQpc = (long)(SampleWindowSeconds * freq);
+        long minTimestamp = nowQpc - windowQpc;
+        long oldestReadableSeq = Math.Max(0, latestSeq - RingCapacity);
+
+        int deltaCount = 0;
+        int validPresents = 0;
+        long newerTs = 0;
+        long newestValidTs = 0;
+        long oldestValidTs = 0;
+
+        for (long seq = latestSeq - 1; seq >= oldestReadableSeq && deltaCount < MaxDeltaSamples; seq--)
+        {
+            long ts = Volatile.Read(ref ring[(int)(seq & RingMask)]);
+            if (ts <= 0 || ts > nowQpc + freq)
             {
-                uint pid = _pidCounters[i].Pid;
-                int count = _pidCounters[i].Count;
-                if (pid == foregroundPid)
-                {
-                    fgFrames = count;
-                }
-                if (count > topFrames && pid != _selfPid && pid > 4)
-                {
-                    topFrames = count;
-                }
+                continue;
+            }
+            if (ts < minTimestamp)
+            {
+                break;
             }
 
-            _pidCounterCount = 0;
+            if (newestValidTs == 0)
+            {
+                newestValidTs = ts;
+            }
+            oldestValidTs = ts;
+            validPresents++;
+
+            if (newerTs > ts)
+            {
+                double dtMs = (newerTs - ts) * 1000.0 / freq;
+                if (dtMs > 0.2 && dtMs <= MaxValidFrameMs)
+                {
+                    _deltaScratch[deltaCount++] = dtMs;
+                }
+            }
+            newerTs = ts;
         }
 
-        if (prevTs == 0)
+        if (validPresents < 2 || deltaCount < 1)
         {
-            return null;
+            return (null, null, null, validPresents);
         }
 
-        double elapsed = (now - prevTs) / (double)Stopwatch.Frequency;
-        if (elapsed <= 0.15)
+        double spanSec = Math.Max(MinWindowSeconds, (newestValidTs - oldestValidTs) / (double)freq);
+        if ((nowQpc - newestValidTs) > freq * 1.1)
         {
-            return null;
+            return (null, null, null, 0);
         }
 
-        int frames = fgFrames > 0 ? fgFrames : topFrames;
-        if (frames <= 0)
+        double sumMs = 0;
+        for (int i = 0; i < deltaCount; i++)
         {
-            return null;
+            sumMs += _deltaScratch[i];
         }
+        double avgByDeltas = sumMs > 1.0 ? (deltaCount * 1000.0) / sumMs : 0;
+        double rawFps = (validPresents - 1) / spanSec;
+        double blendedFps = avgByDeltas > 0 ? Math.Min(Math.Max(avgByDeltas, rawFps * 0.85), Math.Max(rawFps, avgByDeltas)) : rawFps;
+        int avgFps = Math.Clamp((int)Math.Round(blendedFps), 1, 999);
 
-        int fps = (int)Math.Round(frames / elapsed);
-        return Math.Clamp(fps, 1, 999);
+        Array.Sort(_deltaScratch, 0, deltaCount);
+        double medianMs = _deltaScratch[deltaCount / 2];
+        int p99Idx = Math.Clamp((int)Math.Ceiling(deltaCount * 0.99) - 1, 0, deltaCount - 1);
+        double p99Ms = _deltaScratch[p99Idx];
+        int onePctLow = p99Ms > 0.2
+            ? Math.Clamp((int)Math.Round(1000.0 / p99Ms), 1, avgFps)
+            : avgFps;
+
+        return (avgFps, onePctLow, (float)Math.Round(medianMs, 1), validPresents);
     }
 
     private void StartSessionLocked()
@@ -206,11 +280,13 @@ public sealed class FpsMonitorService : IDisposable
             }
 
             _traceHandle = traceHandle;
-            lock (_countsLock)
-            {
-                _pidCounterCount = 0;
-                _lastSampleTimestamp = Stopwatch.GetTimestamp();
-            }
+            Array.Clear(_targetRing);
+            Array.Clear(_fallbackRing);
+            Array.Clear(_fallbackCandidates);
+            Volatile.Write(ref _targetRingWriteSeq, 0);
+            Volatile.Write(ref _fallbackRingWriteSeq, 0);
+            Volatile.Write(ref _fallbackPid, 0);
+            RefreshTargetPid();
 
             _active = true;
             _traceThread = new Thread(RunTraceLoop)
@@ -269,21 +345,69 @@ public sealed class FpsMonitorService : IDisposable
             return;
         }
 
-        lock (_countsLock)
+        uint targetPid = Volatile.Read(ref _targetPid);
+        long ts = header->TimeStamp;
+        if (ts <= 0)
         {
-            for (int i = 0; i < _pidCounterCount; i++)
+            ts = Stopwatch.GetTimestamp();
+        }
+
+        if (pid == targetPid)
+        {
+            long seq = _targetRingWriteSeq;
+            Volatile.Write(ref _targetRing[(int)(seq & RingMask)], ts);
+            Volatile.Write(ref _targetRingWriteSeq, seq + 1);
+            return;
+        }
+
+        if (pid == Volatile.Read(ref _dwmPid) || pid == Volatile.Read(ref _explorerPid))
+        {
+            return;
+        }
+
+        int bestIdx = -1;
+        int freeIdx = -1;
+        int maxCount = -1;
+        uint topPid = 0;
+
+        for (int i = 0; i < _fallbackCandidates.Length; i++)
+        {
+            if (_fallbackCandidates[i].Pid == pid)
             {
-                if (_pidCounters[i].Pid == pid)
-                {
-                    _pidCounters[i].Count++;
-                    return;
-                }
+                _fallbackCandidates[i].Count++;
+                bestIdx = i;
+            }
+            else if (_fallbackCandidates[i].Pid == 0 && freeIdx < 0)
+            {
+                freeIdx = i;
             }
 
-            if (_pidCounterCount < _pidCounters.Length)
+            if (_fallbackCandidates[i].Pid != 0 && _fallbackCandidates[i].Count > maxCount)
             {
-                _pidCounters[_pidCounterCount++] = new PidCounter { Pid = pid, Count = 1 };
+                maxCount = _fallbackCandidates[i].Count;
+                topPid = _fallbackCandidates[i].Pid;
             }
+        }
+
+        if (bestIdx < 0)
+        {
+            int slot = freeIdx >= 0 ? freeIdx : 0;
+            _fallbackCandidates[slot] = new FallbackCandidate { Pid = pid, Count = 1 };
+            if (1 > maxCount)
+            {
+                topPid = pid;
+            }
+        }
+
+        if (topPid != 0 && pid == topPid)
+        {
+            if (Volatile.Read(ref _fallbackPid) != topPid)
+            {
+                Volatile.Write(ref _fallbackPid, topPid);
+            }
+            long seq = _fallbackRingWriteSeq;
+            Volatile.Write(ref _fallbackRing[(int)(seq & RingMask)], ts);
+            Volatile.Write(ref _fallbackRingWriteSeq, seq + 1);
         }
     }
 
@@ -314,11 +438,11 @@ public sealed class FpsMonitorService : IDisposable
             try { thread.Join(500); } catch { }
         }
 
-        lock (_countsLock)
-        {
-            _pidCounterCount = 0;
-            _lastSampleTimestamp = 0;
-        }
+        Array.Clear(_targetRing);
+        Array.Clear(_fallbackRing);
+        Array.Clear(_fallbackCandidates);
+        Volatile.Write(ref _targetRingWriteSeq, 0);
+        Volatile.Write(ref _fallbackRingWriteSeq, 0);
     }
 
     private static void StopSessionHandleOnly(ulong sessionHandle)
@@ -385,16 +509,73 @@ public sealed class FpsMonitorService : IDisposable
         return mem;
     }
 
-    private static uint GetForegroundProcessId()
+    private void RefreshTargetPid()
     {
+        long now = Stopwatch.GetTimestamp();
+        if (_lastShellPidRefreshTicks == 0 || (now - _lastShellPidRefreshTicks) / (double)Stopwatch.Frequency > 15.0)
+        {
+            _lastShellPidRefreshTicks = now;
+            RefreshExcludedShellPids();
+        }
+
         nint hwnd = GetForegroundWindow();
         if (hwnd == nint.Zero)
         {
-            return 0;
+            return;
         }
 
         _ = GetWindowThreadProcessId(hwnd, out uint pid);
-        return pid;
+        if (pid <= 4 || pid == _selfPid)
+        {
+            return;
+        }
+
+        _procNameBuf.Clear();
+        if (GetClassName(hwnd, _procNameBuf, _procNameBuf.Capacity) > 0 &&
+            string.Equals(_procNameBuf.ToString(), "ApplicationFrameWindow", StringComparison.Ordinal))
+        {
+            nint coreChild = FindWindowExW(hwnd, nint.Zero, "Windows.UI.Core.CoreWindow", null);
+            if (coreChild != nint.Zero)
+            {
+                _ = GetWindowThreadProcessId(coreChild, out uint childPid);
+                if (childPid > 4 && childPid != pid)
+                {
+                    pid = childPid;
+                }
+            }
+        }
+
+        if (Volatile.Read(ref _targetPid) != pid)
+        {
+            Volatile.Write(ref _targetPid, pid);
+            Array.Clear(_fallbackCandidates);
+            Volatile.Write(ref _fallbackPid, 0);
+        }
+    }
+
+    private void RefreshExcludedShellPids()
+    {
+        try
+        {
+            nint shellWnd = GetShellWindow();
+            if (shellWnd != nint.Zero)
+            {
+                _ = GetWindowThreadProcessId(shellWnd, out uint exPid);
+                Volatile.Write(ref _explorerPid, exPid);
+            }
+            if (Volatile.Read(ref _dwmPid) == 0)
+            {
+                foreach (Process p in Process.GetProcessesByName("dwm"))
+                {
+                    Volatile.Write(ref _dwmPid, (uint)p.Id);
+                    p.Dispose();
+                    break;
+                }
+            }
+        }
+        catch
+        {
+        }
     }
 
     public void Dispose()
@@ -411,7 +592,7 @@ public sealed class FpsMonitorService : IDisposable
         }
     }
 
-    private struct PidCounter
+    private struct FallbackCandidate
     {
         public uint Pid;
         public int Count;
@@ -614,4 +795,13 @@ public sealed class FpsMonitorService : IDisposable
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(nint hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(nint hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint FindWindowExW(nint hwndParent, nint hwndChildAfter, string? lpszClass, string? lpszWindow);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetShellWindow();
 }

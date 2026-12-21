@@ -17,6 +17,7 @@ public sealed class FileShelfService : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly object _filesLock = new();
     private readonly object _persistLock = new();
+    private readonly SemaphoreSlim _thumbGate = new(2, 2);
     private readonly List<ShelfFileItem> _files = new();
     private readonly string _shelfStorePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -26,6 +27,8 @@ public sealed class FileShelfService : IDisposable
     private bool _phoneTransferActive;
     private string? _transferUrl;
     private string _statusNote = string.Empty;
+    private DateTime _statusNoteExpiresUtc = DateTime.MinValue;
+    private int _noticeGeneration;
     private bool _firewallBlocking;
     private bool _disposed;
 
@@ -40,14 +43,23 @@ public sealed class FileShelfService : IDisposable
 
     public void AddPaths(IEnumerable<string> paths)
     {
-        if (AddPathsInternal(paths))
+        if (_disposed) return;
+        List<(Guid Id, string FullPath)>? pendingThumbs = null;
+        if (AddPathsInternal(paths, deferThumbnails: true, ref pendingThumbs))
         {
-            SavePersistedFiles();
             PublishState();
+            SavePersistedFilesAsync();
+            if (pendingThumbs is { Count: > 0 })
+            {
+                foreach ((Guid id, string fullPath) in pendingThumbs)
+                {
+                    QueueThumbnailBuild(id, fullPath);
+                }
+            }
         }
     }
 
-    private bool AddPathsInternal(IEnumerable<string> paths)
+    private bool AddPathsInternal(IEnumerable<string> paths, bool deferThumbnails, ref List<(Guid Id, string FullPath)>? pendingThumbs)
     {
         bool changed = false;
         lock (_filesLock)
@@ -70,9 +82,23 @@ public sealed class FileShelfService : IDisposable
                 if (string.IsNullOrWhiteSpace(ext)) ext = "FILE";
                 if (ext.Length > 4) ext = ext[..4];
 
-                SKImage? thumb = !isDir ? TryBuildThumbnail(full) : null;
+                Guid id = Guid.NewGuid();
+                SKImage? thumb = null;
+                if (!isDir && IsSupportedImageExt(full))
+                {
+                    if (deferThumbnails)
+                    {
+                        pendingThumbs ??= new List<(Guid, string)>();
+                        pendingThumbs.Add((id, full));
+                    }
+                    else
+                    {
+                        thumb = TryBuildThumbnail(full);
+                    }
+                }
+
                 _files.Add(new ShelfFileItem(
-                    Guid.NewGuid(),
+                    id,
                     Path.GetFileName(full),
                     full,
                     ext,
@@ -85,6 +111,67 @@ public sealed class FileShelfService : IDisposable
         return changed;
     }
 
+    private void QueueThumbnailBuild(Guid id, string fullPath)
+    {
+        _ = Task.Run(async () =>
+        {
+            if (_disposed) return;
+            await _thumbGate.WaitAsync().ConfigureAwait(false);
+            SKImage? thumb = null;
+            try
+            {
+                if (!_disposed)
+                {
+                    thumb = TryBuildThumbnail(fullPath);
+                }
+            }
+            finally
+            {
+                _thumbGate.Release();
+            }
+
+            if (thumb is null) return;
+            if (_disposed)
+            {
+                thumb.Dispose();
+                return;
+            }
+
+            _ = _dispatcher.BeginInvoke(() =>
+            {
+                if (_disposed)
+                {
+                    thumb.Dispose();
+                    return;
+                }
+                bool updated = false;
+                lock (_filesLock)
+                {
+                    int idx = _files.FindIndex(f => f.Id == id);
+                    if (idx >= 0)
+                    {
+                        _files[idx] = _files[idx] with { Thumbnail = thumb };
+                        updated = true;
+                    }
+                }
+                if (updated)
+                {
+                    PublishState();
+                }
+                else
+                {
+                    thumb.Dispose();
+                }
+            });
+        });
+    }
+
+    private static bool IsSupportedImageExt(string filePath)
+    {
+        string ext = Path.GetExtension(filePath).ToLowerInvariant();
+        return ext is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp" or ".gif";
+    }
+
     private void LoadPersistedFiles()
     {
         try
@@ -94,7 +181,8 @@ public sealed class FileShelfService : IDisposable
             string[]? savedPaths = JsonSerializer.Deserialize<string[]>(json);
             if (savedPaths is null || savedPaths.Length == 0) return;
 
-            AddPathsInternal(savedPaths);
+            List<(Guid, string)>? unused = null;
+            AddPathsInternal(savedPaths, deferThumbnails: false, ref unused);
 
             int restoredCount;
             lock (_filesLock)
@@ -119,6 +207,16 @@ public sealed class FileShelfService : IDisposable
         }
     }
 
+    private void SavePersistedFilesAsync()
+    {
+        string[] paths;
+        lock (_filesLock)
+        {
+            paths = _files.Select(f => f.FullPath).ToArray();
+        }
+        _ = Task.Run(() => SavePersistedFilesSnapshot(paths));
+    }
+
     private void SavePersistedFiles()
     {
         string[] paths;
@@ -126,7 +224,11 @@ public sealed class FileShelfService : IDisposable
         {
             paths = _files.Select(f => f.FullPath).ToArray();
         }
+        SavePersistedFilesSnapshot(paths);
+    }
 
+    private void SavePersistedFilesSnapshot(string[] paths)
+    {
         lock (_persistLock)
         {
             try
@@ -217,7 +319,7 @@ public sealed class FileShelfService : IDisposable
             _files.RemoveAt(idx);
         }
 
-        SavePersistedFiles();
+        SavePersistedFilesAsync();
         PublishState();
         RetireImageAsync(retiredThumb);
     }
@@ -234,16 +336,41 @@ public sealed class FileShelfService : IDisposable
             _files.Clear();
         }
 
-        SavePersistedFiles();
+        SavePersistedFilesAsync();
         PublishState();
         foreach (SKImage img in retired) RetireImageAsync(img);
+    }
+
+    public void SetTransientNotice(string message, double seconds = 3.5)
+    {
+        if (_disposed) return;
+        int gen = Interlocked.Increment(ref _noticeGeneration);
+        _statusNote = message;
+        _statusNoteExpiresUtc = DateTime.UtcNow.AddSeconds(seconds);
+        PublishState();
+
+        _ = Task.Delay(TimeSpan.FromSeconds(seconds)).ContinueWith(_ =>
+        {
+            if (_disposed || Volatile.Read(ref _noticeGeneration) != gen) return;
+            _dispatcher.BeginInvoke(() =>
+            {
+                if (_disposed || Volatile.Read(ref _noticeGeneration) != gen) return;
+                if (!_phoneTransferActive)
+                {
+                    _statusNote = string.Empty;
+                    _statusNoteExpiresUtc = DateTime.MinValue;
+                    PublishState();
+                }
+            });
+        }, CancellationToken.None);
     }
 
     public void ApplyPhoneTransfer(PcDeckState pc)
     {
         bool active = pc.IsRunning && pc.ShowQr && !string.IsNullOrWhiteSpace(pc.PairingUrl);
         string? url = active ? pc.PairingUrl : null;
-        string note = active ? pc.StatusNote : string.Empty;
+        bool keepTransientNotice = !active && DateTime.UtcNow < _statusNoteExpiresUtc && !string.IsNullOrEmpty(_statusNote);
+        string note = active ? pc.StatusNote : (keepTransientNotice ? _statusNote : string.Empty);
         if (active == _phoneTransferActive &&
             string.Equals(url, _transferUrl, StringComparison.Ordinal) &&
             string.Equals(note, _statusNote, StringComparison.Ordinal) &&

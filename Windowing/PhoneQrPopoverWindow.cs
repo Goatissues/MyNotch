@@ -268,7 +268,7 @@ public sealed class PhoneQrPopoverWindow : IDisposable
 
         if (!string.IsNullOrWhiteSpace(_shelf.TransferUrl))
         {
-            QrCodeEncoder.DrawOnCanvas(canvas, _shelf.TransferUrl, qrBox, 10f, 255, quietZone: 2);
+            QrCodeEncoder.DrawOnCanvas(canvas, _shelf.TransferUrl, qrBox, 10f, 255, quietZone: 4);
         }
 
         // Caption & live file summary directly matching NotchPixel's vertical card copy

@@ -137,7 +137,7 @@ public static class QrCodeEncoder
         }
     }
 
-    public static void DrawOnCanvas(SKCanvas canvas, string text, SKRect targetBox, float cornerRadius, byte alpha = 255, int quietZone = 3)
+    public static void DrawOnCanvas(SKCanvas canvas, string text, SKRect targetBox, float cornerRadius, byte alpha = 255, int quietZone = 4)
     {
         if (string.IsNullOrWhiteSpace(text) || targetBox.Width < 16f || targetBox.Height < 16f)
         {
@@ -145,10 +145,7 @@ public static class QrCodeEncoder
         }
 
         QrMatrix qr = GetCached(text);
-        quietZone = Math.Clamp(quietZone, 2, 4);
-
-        using var bgPaint = new SKPaint { IsAntialias = true, Color = SKColors.White.WithAlpha(alpha), Style = SKPaintStyle.Fill };
-        canvas.DrawRoundRect(targetBox, cornerRadius, cornerRadius, bgPaint);
+        quietZone = Math.Clamp(quietZone, 3, 4);
 
         // Compute exact equal integer device-pixel module size so black and white modules never distort 1:1:3:1:1 finder ratios
         var m = canvas.TotalMatrix;
@@ -161,6 +158,10 @@ public static class QrCodeEncoder
         int totalModules = qr.Size + quietZone * 2;
         int modDevPx = Math.Max(1, devBoxSide / totalModules);
         float modLogical = modDevPx / dpiScale;
+
+        float safeRadius = MathF.Min(cornerRadius, MathF.Max(4f, (quietZone - 0.5f) * modLogical));
+        using var bgPaint = new SKPaint { IsAntialias = true, Color = SKColors.White.WithAlpha(alpha), Style = SKPaintStyle.Fill };
+        canvas.DrawRoundRect(targetBox, safeRadius, safeRadius, bgPaint);
 
         float qrLogicalSize = qr.Size * modLogical;
         // Snap QR origin to an exact device pixel boundary inside the centered target box

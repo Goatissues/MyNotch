@@ -705,7 +705,7 @@ public sealed class TaskbarPopoutWindow : IDisposable
         if (_media.HasSession)
         {
             var artRect = new SKRect(mediaCard.Left + 10f, mediaCard.Top + 10f, mediaCard.Left + 52f, mediaCard.Top + 52f);
-            if (_media.AlbumArt is SKImage art)
+            if (_media.AlbumArt is SKImage art && art.Handle != 0)
             {
                 canvas.Save();
                 using var artClip = new SKRoundRect(artRect, 9f, 9f);

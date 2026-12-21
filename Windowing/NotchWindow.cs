@@ -18,8 +18,10 @@ public sealed class NotchWindow : IDisposable
     private const uint WS_POPUP = 0x80000000;
     private const uint WS_EX_TOPMOST = 0x00000008;
     private const uint WS_EX_TOOLWINDOW = 0x00000080;
+    private const uint WS_EX_TRANSPARENT = 0x00000020;
     private const uint WS_EX_NOACTIVATE = 0x08000000;
     private const uint WS_EX_NOREDIRECTIONBITMAP = 0x00200000;
+    private const int GWL_EXSTYLE = -20;
 
     private const int SW_HIDE = 0;
     private const int SW_SHOWNOACTIVATE = 4;
@@ -172,6 +174,7 @@ public sealed class NotchWindow : IDisposable
     private int _consecutiveSlowOpticalCaptures;
     private long _opticalFallbackUntilTicks;
     private bool _captureExcluded;
+    private bool _clickThroughExActive;
     private bool _isFullscreen;
     private bool _isOverlapped;
     private bool _manualHidden;
@@ -269,6 +272,7 @@ public sealed class NotchWindow : IDisposable
     public bool IsTopEdgeHandleActive => (_isFullscreen && _config.FullscreenBehavior == FullscreenBehavior.TopEdgeHandle) || IsOverlapHandleActive;
     public bool IsAlertBannerActive =>
         !_isExpanded &&
+        !IsGameStripActive &&
         !_manualHidden &&
         !(_isFullscreen && _config.FullscreenBehavior == FullscreenBehavior.Hide) &&
         (_notificationsState.DueReminderBanner is not null || _notificationsState.ActiveBanner is not null);
@@ -310,17 +314,23 @@ public sealed class NotchWindow : IDisposable
         (_config.HiddenUntilHover || IsTopEdgeHandleActive) && !IsHudPopupActive && !IsAlertBannerActive;
 
     private IslandMode EffectiveMode =>
-        (IsFullscreenPillActive || IsGameStripActive || _config.EffectiveTopMargin > 0.5f)
+        IsFullscreenPillActive
             ? IslandMode.Island
-            : _config.Mode;
+            : IsGameStripActive
+                ? (_config.Mode == IslandMode.Notch && _config.EffectiveTopMargin <= 0.5f ? IslandMode.Notch : IslandMode.Island)
+                : (_config.EffectiveTopMargin > 0.5f ? IslandMode.Island : _config.Mode);
 
     private float TargetTopMargin =>
-        (IsFullscreenPillActive || IsGameStripActive)
+        IsFullscreenPillActive
             ? _config.FullscreenPillTopMargin
-            : (EffectiveHiddenUntilHover && !_isExpanded ? 0f : _config.EffectiveTopMargin);
+            : IsGameStripActive
+                ? (EffectiveMode == IslandMode.Notch ? 0f : _config.FullscreenPillTopMargin)
+                : (EffectiveHiddenUntilHover && !_isExpanded ? 0f : _config.EffectiveTopMargin);
 
     private float TargetFilletRadius =>
-        EffectiveMode == IslandMode.Notch ? _config.EffectiveFilletRadius : 0f;
+        EffectiveMode == IslandMode.Notch
+            ? (IsGameStripActive ? MathF.Min(6f, _config.EffectiveFilletRadius) : _config.EffectiveFilletRadius)
+            : 0f;
 
     public NotchWindow(NotchConfig config)
     {
@@ -611,6 +621,7 @@ public sealed class NotchWindow : IDisposable
         }
         else
         {
+            _lastTickTimestamp = Stopwatch.GetTimestamp();
             SyncCaptureAffinity();
             ShowWindow(_hwnd, SW_SHOWNOACTIVATE);
             SyncOpticalBackdropState(forceCapture: true);
@@ -670,9 +681,12 @@ public sealed class NotchWindow : IDisposable
         a.LocalNow.Date == b.LocalNow.Date &&
         a.LocalNow.Hour == b.LocalNow.Hour &&
         a.LocalNow.Minute == b.LocalNow.Minute &&
-        (int?)a.GpuPercent == (int?)b.GpuPercent &&
+        (int)MathF.Round(a.GpuPercent ?? -1f) == (int)MathF.Round(b.GpuPercent ?? -1f) &&
         a.GpuTempC == b.GpuTempC &&
+        MathF.Round(a.VramUsedGb ?? -1f, 1) == MathF.Round(b.VramUsedGb ?? -1f, 1) &&
         a.Fps == b.Fps &&
+        a.OnePercentLowFps == b.OnePercentLowFps &&
+        MathF.Round(a.FrameTimeMs ?? -1f, 1) == MathF.Round(b.FrameTimeMs ?? -1f, 1) &&
         a.FpsPermissionDenied == b.FpsPermissionDenied &&
         a.TemperatureC == b.TemperatureC &&
         a.WeatherCode == b.WeatherCode &&
@@ -801,6 +815,11 @@ public sealed class NotchWindow : IDisposable
         _callsState = state;
         _callsStateReceivedUtc = DateTime.UtcNow;
         UpdateProgressTimerState();
+        if (IsGameStripActive && !_isAnimating && !_windowHidden && MathF.Abs(_currentW - GetTargetCollapsedWidth()) > 1f)
+        {
+            EnsureAnimationTicking();
+            return;
+        }
         if (!_isAnimating && !_windowHidden &&
             (changedSensor || (_isExpanded && _activeTab == NotchTab.Calls)))
         {
@@ -835,7 +854,7 @@ public sealed class NotchWindow : IDisposable
         _launcherState = state;
         if (recChanged && _hwnd != 0)
         {
-            if (state.IsRecording)
+            if (state.IsRecording && !IsGameStripActive)
             {
                 SetTimer(_hwnd, TIMER_REC_PULSE, 60u, 0);
             }
@@ -845,7 +864,13 @@ public sealed class NotchWindow : IDisposable
                 _isHoveringCollapsedStopRecord = false;
             }
         }
-        if (!_isAnimating && !_windowHidden && (recChanged || state.IsRecording || (_isExpanded && _activeTab == NotchTab.Launcher))) RenderCurrentFrame();
+        UpdateProgressTimerState();
+        if (IsGameStripActive && recChanged && !_isAnimating && !_windowHidden && MathF.Abs(_currentW - GetTargetCollapsedWidth()) > 1f)
+        {
+            EnsureAnimationTicking();
+            return;
+        }
+        if (!_isAnimating && !_windowHidden && (recChanged || (state.IsRecording && !IsGameStripActive) || (_isExpanded && _activeTab == NotchTab.Launcher))) RenderCurrentFrame();
     }
 
     public void UpdateFocusTimerState(FocusTimerState state)
@@ -982,14 +1007,14 @@ public sealed class NotchWindow : IDisposable
         switch (msg)
         {
             case WM_NCHITTEST:
-                if (IsScreenshotClickThroughActive())
+                if (IsGameStripActive || IsScreenshotClickThroughActive())
                 {
                     return HTTRANSPARENT;
                 }
                 return HTCLIENT;
 
             case WM_SETCURSOR:
-                if ((nint)(short)(lParam.ToInt64() & 0xFFFF) == HTCLIENT)
+                if (!IsGameStripActive && (nint)(short)(lParam.ToInt64() & 0xFFFF) == HTCLIENT)
                 {
                     var cursorPoint = new POINT();
                     if (GetCursorPos(ref cursorPoint) && ScreenToClient(hwnd, ref cursorPoint))
@@ -1431,7 +1456,7 @@ public sealed class NotchWindow : IDisposable
                 }
                 else if (wParam == TIMER_REC_PULSE)
                 {
-                    if (_launcherState.IsRecording && !_isExpanded && !_isAnimating && !_windowHidden)
+                    if (_launcherState.IsRecording && !_isExpanded && !_isAnimating && !_windowHidden && !_sessionLocked)
                     {
                         RenderCurrentFrame();
                     }
@@ -1466,12 +1491,16 @@ public sealed class NotchWindow : IDisposable
                 if (wParam == (nuint)WTS_SESSION_LOCK)
                 {
                     _sessionLocked = true;
+                    UpdateProgressTimerState();
                     SyncOpticalBackdropState(forceCapture: false);
                 }
                 else if (wParam == (nuint)WTS_SESSION_UNLOCK)
                 {
                     _sessionLocked = false;
+                    _lastTickTimestamp = Stopwatch.GetTimestamp();
                     SyncOpticalBackdropState(forceCapture: true);
+                    UpdateProgressTimerState();
+                    RenderCurrentFrame();
                 }
                 return 0;
 
@@ -2042,14 +2071,19 @@ public sealed class NotchWindow : IDisposable
 
     private float GetTargetGameStripWidth()
     {
+        bool showFps = _config.GameStripShowFps && !(_systemStatus.FpsPermissionDenied && _systemStatus.Fps is null);
+        bool showMicMuted = _callsState.MicInUse && _callsState.IsMicMuted;
         float desired = NotchRenderer.MeasureGameStripWidth(
-            _config.GameStripShowFps,
+            showFps,
             _config.GameStripShowGpu,
             _systemStatus.GpuPercent.HasValue,
             _systemStatus.GpuTempC.HasValue,
+            _systemStatus.VramUsedGb.HasValue,
             _config.GameStripShowUsageBars,
             _config.GameStripShowNetwork,
-            _config.GameStripShowClock);
+            _config.GameStripShowClock,
+            showMicMuted,
+            _launcherState.IsRecording);
         float hwndSafeW = MathF.Max(220f, _config.MaxLogicalWidth - (_config.EffectiveFilletRadius * 2f + 16f));
         return MathF.Min(desired, hwndSafeW);
     }
@@ -2067,7 +2101,7 @@ public sealed class NotchWindow : IDisposable
     private float GetTargetCollapsedHeight() => IsAlertBannerActive
         ? (IsOtpBannerActive ? 86f : 82f)
         : IsGameStripActive
-            ? 30f
+            ? 27f
             : IsHudPopupActive
                 ? MathF.Max(_config.EffectiveCollapsedHeight, 33f)
                 : IsTopEdgeHandleActive
@@ -2077,7 +2111,7 @@ public sealed class NotchWindow : IDisposable
     private float GetTargetCollapsedRadius() => IsAlertBannerActive
         ? MathF.Min(24f, _config.EffectiveExpandedRadius)
         : IsGameStripActive
-            ? 15f
+            ? (EffectiveMode == IslandMode.Notch ? 11f : 13.5f)
             : IsHudPopupActive
                 ? MathF.Max(_config.EffectiveCollapsedRadius, 16.5f)
                 : IsTopEdgeHandleActive
@@ -2224,12 +2258,24 @@ public sealed class NotchWindow : IDisposable
 
     private bool ShouldRunProgressTimer(out uint intervalMs)
     {
+        if (_disposed || _windowHidden || _sessionLocked)
+        {
+            intervalMs = 0u;
+            return false;
+        }
+
         uint vizMs = _config.MotionMode switch
         {
             MotionMode.BatterySaver => 100u,
             MotionMode.Balanced => 50u,
             _ => 33u
         };
+
+        if (IsGameStripActive)
+        {
+            intervalMs = _launcherState.IsRecording ? 1000u : 0u;
+            return _launcherState.IsRecording;
+        }
 
         if (!_disposed && _isExpanded && _activeTab == NotchTab.Music && _showLyrics &&
             _config.EnableSyncedLyrics && _mediaState.HasSession && _mediaState.IsPlaying)
@@ -2636,6 +2682,11 @@ public sealed class NotchWindow : IDisposable
         int stopRight = (int)MathF.Ceiling(stopRect.Right * _dpiScale);
         int stopBottom = (int)MathF.Ceiling(stopRect.Bottom * _dpiScale);
 
+        if (_disposed || _hwnd == 0 || right <= left || bottom <= top)
+        {
+            return;
+        }
+
         var key = (Left: left, Top: top, Right: right, Bottom: bottom, Radius: radiusPx, Fillet: filletPx, IsNotch: isNotch, HiddenPeek: hiddenPeek, BridgeTop: bridgeTopEdge,
             Recording: recording, StopLeft: stopLeft, StopTop: stopTop, StopRight: stopRight, StopBottom: stopBottom);
         if (_inputRegionKey == key)
@@ -2706,8 +2757,12 @@ public sealed class NotchWindow : IDisposable
         }
         else
         {
+            int err = Marshal.GetLastWin32Error();
             DeleteObject(region);
-            AppLog.Write("SetWindowRgn failed", Marshal.GetLastWin32Error());
+            if (err != 0)
+            {
+                AppLog.Write("SetWindowRgn failed", err);
+            }
         }
     }
 
@@ -2874,17 +2929,40 @@ public sealed class NotchWindow : IDisposable
         }
     }
 
+    private void SyncGameStripClickThrough()
+    {
+        if (_disposed || _hwnd == 0)
+        {
+            return;
+        }
+
+        bool wantClickThrough = IsGameStripActive;
+        if (wantClickThrough == _clickThroughExActive)
+        {
+            return;
+        }
+
+        nint style = GetWindowLongPtr(_hwnd, GWL_EXSTYLE);
+        long raw = style.ToInt64();
+        long updated = wantClickThrough ? (raw | WS_EX_TRANSPARENT) : (raw & ~WS_EX_TRANSPARENT);
+        if (updated != raw)
+        {
+            SetWindowLongPtr(_hwnd, GWL_EXSTYLE, new nint(updated));
+        }
+        _clickThroughExActive = wantClickThrough;
+    }
+
     private bool WantsOpticalRefraction() =>
         !_disposed &&
         !_windowHidden &&
         !_sessionLocked &&
         !_tempScreenshotVisible &&
+        !IsGameStripActive &&
         Stopwatch.GetTimestamp() >= _opticalFallbackUntilTicks &&
         _config.CaptureVisibility != CaptureVisibilityMode.AlwaysVisibleInCaptures &&
         _config.UsesBackdropBlur &&
         _config.ThemePreset != NotchThemePreset.Acrylic &&
-        !(EffectiveHiddenUntilHover && !_isExpanded) &&
-        !(IsGameStripActive && _config.GameStripBackground == GameStripBackground.NumbersOnly);
+        !(EffectiveHiddenUntilHover && !_isExpanded);
 
     private void SyncCaptureAffinity()
     {
@@ -2892,6 +2970,8 @@ public sealed class NotchWindow : IDisposable
         {
             return;
         }
+
+        SyncGameStripClickThrough();
 
         // Auto enables true DXGI optical Liquid Glass (requiring WDA_EXCLUDEFROMCAPTURE to avoid self-capture
         // feedback) unless temporarily flipped visible for an active desktop screenshot. While collapsed as a
@@ -2971,6 +3051,8 @@ public sealed class NotchWindow : IDisposable
         {
             return;
         }
+
+        MonitorService.InvalidateCache();
 
         var (winX, winY, winW, winH, monLabel) = ComputeWindowBounds(_config, _dpiScale);
         _monitorLabel = monLabel;
@@ -3129,6 +3211,8 @@ public sealed class NotchWindow : IDisposable
     [DllImport("gdi32.dll", SetLastError = true)] private static extern bool DeleteObject(nint handle);
     [DllImport("user32.dll")] private static extern uint GetDpiForSystem();
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern nint GetWindowLongPtr(nint hWnd, int nIndex);
+    [DllImport("user32.dll")] private static extern nint SetWindowLongPtr(nint hWnd, int nIndex, nint dwNewLong);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool SetWindowDisplayAffinity(nint hwnd, uint dwAffinity);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool GetWindowDisplayAffinity(nint hwnd, out uint dwAffinity);
 }

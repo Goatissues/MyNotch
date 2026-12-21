@@ -851,12 +851,20 @@ public sealed class NotificationReminderService : IDisposable
         return fallback;
     }
 
+    private readonly Dictionary<string, long> _iconNegCache = new(StringComparer.OrdinalIgnoreCase);
+
     private SKImage? TryResolveCachedOrShellIcon(string appName, string? aumid)
     {
         string cacheKey = !string.IsNullOrWhiteSpace(aumid) ? aumid : appName;
         if (_iconCache.TryGetValue(cacheKey, out SKImage? cached))
         {
             return cached;
+        }
+
+        long now = Environment.TickCount64;
+        if (_iconNegCache.TryGetValue(cacheKey, out long expiry) && now < expiry)
+        {
+            return null;
         }
 
         SKImage? extracted = TryRenderBuiltinBrandIcon(appName);
@@ -869,7 +877,16 @@ public sealed class NotificationReminderService : IDisposable
 
         if (extracted is not null)
         {
+            _iconNegCache.Remove(cacheKey);
             _iconCache[cacheKey] = extracted;
+        }
+        else if (!string.IsNullOrWhiteSpace(cacheKey))
+        {
+            if (_iconNegCache.Count >= 64)
+            {
+                _iconNegCache.Clear();
+            }
+            _iconNegCache[cacheKey] = now + 300_000L;
         }
         return extracted;
     }
@@ -1411,18 +1428,30 @@ public sealed class NotificationReminderService : IDisposable
         }
     }
 
+    private readonly object _remindersSaveLock = new();
+
     private void SaveReminders()
     {
-        try
+        List<ReminderItem> snapshot = _reminders.Where(r => !r.IsDone).ToList();
+        _ = Task.Run(() =>
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(RemindersPath)!);
-            string json = JsonSerializer.Serialize(_reminders.Where(r => !r.IsDone).ToList(), JsonOptions);
-            File.WriteAllText(RemindersPath, json);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Write("Save reminders", ex);
-        }
+            lock (_remindersSaveLock)
+            {
+                try
+                {
+                    string? dir = Path.GetDirectoryName(RemindersPath);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    string json = JsonSerializer.Serialize(snapshot, JsonOptions);
+                    string tmpPath = RemindersPath + ".tmp";
+                    File.WriteAllText(tmpPath, json);
+                    File.Move(tmpPath, RemindersPath, overwrite: true);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Write("Save reminders", ex);
+                }
+            }
+        });
     }
 
     public void Dispose()

@@ -23,6 +23,7 @@ public sealed class GlobalHotkeyService : IDisposable
 
     private readonly WndProcDelegate _wndProc;
     private readonly nint _hwnd;
+    private readonly HashSet<string> _loggedFailedKeys = new(StringComparer.OrdinalIgnoreCase);
     private bool _disposed;
     private bool _hasApplied;
     private bool _lastEnabled;
@@ -124,7 +125,16 @@ public sealed class GlobalHotkeyService : IDisposable
         bool ok = RegisterHotKey(_hwnd, id, mods | MOD_NOREPEAT, vk);
         if (!ok)
         {
-            AppLog.Write($"RegisterHotKey failed for {combo}", Marshal.GetLastWin32Error());
+            int err = Marshal.GetLastWin32Error();
+            string logKey = $"{id}|{combo}|{err}";
+            if (_loggedFailedKeys.Add(logKey))
+            {
+                AppLog.Write($"RegisterHotKey failed for {combo}", err);
+            }
+        }
+        else
+        {
+            _loggedFailedKeys.RemoveWhere(k => k.StartsWith($"{id}|", StringComparison.OrdinalIgnoreCase));
         }
 
         return ok;

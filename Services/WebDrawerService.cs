@@ -1203,6 +1203,14 @@ public sealed class WebDrawerService : IDisposable
             }
             catch (Exception ex)
             {
+                const int EAbort = unchecked((int)0x80004004);
+                if (IsClosed ||
+                    ex is OperationCanceledException ||
+                    ex is ObjectDisposedException ||
+                    (ex is System.Runtime.InteropServices.COMException comEx && comEx.HResult == EAbort))
+                {
+                    return;
+                }
                 AppLog.Write("WebDrawer WebView2 init", ex);
             }
         }

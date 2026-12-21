@@ -80,13 +80,16 @@ public sealed class AgentsLoopbackService : IDisposable
             _pollTimer.Stop();
             return;
         }
-        bool shouldRun = _tabVisible || _enabled || _agents.Any(a => a.Status != AgentRunStatus.Done);
+        bool hasWorking = _agents.Any(a => a.Status != AgentRunStatus.Done);
+        bool shouldRun = _tabVisible || _enabled || hasWorking;
         if (!shouldRun)
         {
             _pollTimer.Stop();
             return;
         }
-        _pollTimer.Interval = _tabVisible ? TimeSpan.FromSeconds(2.5) : TimeSpan.FromSeconds(5.5);
+        _pollTimer.Interval = _tabVisible
+            ? TimeSpan.FromSeconds(2.5)
+            : (hasWorking ? TimeSpan.FromSeconds(4.0) : TimeSpan.FromSeconds(10.0));
         if (!_pollTimer.IsEnabled) _pollTimer.Start();
     }
 
@@ -95,6 +98,10 @@ public sealed class AgentsLoopbackService : IDisposable
         int targetPort = Math.Clamp(port, 1024, 65535);
         if (_enabled == enabled && _port == targetPort && (_listener is not null) == enabled)
         {
+            if (_eventsWatcher is not null)
+            {
+                _eventsWatcher.EnableRaisingEvents = !_disposed && _enabled;
+            }
             UpdatePollSchedule();
             return;
         }
@@ -102,6 +109,11 @@ public sealed class AgentsLoopbackService : IDisposable
         _enabled = enabled;
         _port = targetPort;
         StopListener();
+
+        if (_eventsWatcher is not null)
+        {
+            _eventsWatcher.EnableRaisingEvents = !_disposed && _enabled;
+        }
 
         if (_enabled && !_disposed)
         {
@@ -1254,6 +1266,8 @@ public sealed class AgentsLoopbackService : IDisposable
         AgentRunStatus Status,
         int Pid);
 
+    private readonly object _eventsReadLock = new();
+
     private void StartEventsWatcher()
     {
         try
@@ -1271,8 +1285,9 @@ public sealed class AgentsLoopbackService : IDisposable
                 NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.CreationTime
             };
             _eventsWatcher.Changed += (_, _) => ReadNewAgentEvents();
-            _eventsWatcher.Created += (_, _) => { _eventsFileOffset = 0; ReadNewAgentEvents(); };
-            _eventsWatcher.EnableRaisingEvents = true;
+            _eventsWatcher.Created += (_, _) => { lock (_eventsReadLock) { _eventsFileOffset = 0; } ReadNewAgentEvents(); };
+            _eventsWatcher.Error += (_, _) => { };
+            _eventsWatcher.EnableRaisingEvents = !_disposed && _enabled;
         }
         catch { }
     }
@@ -1280,20 +1295,24 @@ public sealed class AgentsLoopbackService : IDisposable
     private void ReadNewAgentEvents()
     {
         if (_disposed) return;
-        try
+        lock (_eventsReadLock)
         {
-            if (!File.Exists(EventsFilePath)) return;
-            using var fs = new FileStream(EventsFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            if (fs.Length < _eventsFileOffset) _eventsFileOffset = 0;
-            fs.Position = _eventsFileOffset;
-            using var sr = new StreamReader(fs, Encoding.UTF8);
-            while (sr.ReadLine() is string line)
+            if (_disposed) return;
+            try
             {
-                try { ApplyAgentJsonLine(line); } catch { }
+                if (!File.Exists(EventsFilePath)) return;
+                using var fs = new FileStream(EventsFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                if (fs.Length < _eventsFileOffset) _eventsFileOffset = 0;
+                fs.Position = _eventsFileOffset;
+                using var sr = new StreamReader(fs, Encoding.UTF8);
+                while (sr.ReadLine() is string line)
+                {
+                    try { ApplyAgentJsonLine(line); } catch { }
+                }
+                _eventsFileOffset = fs.Position;
             }
-            _eventsFileOffset = fs.Position;
+            catch { }
         }
-        catch { }
     }
 
     private void PublishState()

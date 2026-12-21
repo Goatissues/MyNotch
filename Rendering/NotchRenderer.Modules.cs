@@ -277,7 +277,7 @@ public sealed partial class NotchRenderer
         }
 
         // 2. Real cached website favicon (for user-added custom sites like Claude, ChatGPT, GitHub)
-        if (webIcons is not null && webIcons.TryGetValue(host, out SKImage? favicon))
+        if (webIcons is not null && webIcons.TryGetValue(host, out SKImage? favicon) && favicon is { Handle: not 0 })
         {
             _dotPaint.Color = new SKColor(28, 31, 40, (byte)(230 * alphaFactor));
             canvas.DrawRoundRect(badge, 8f, 8f, _dotPaint);
@@ -768,14 +768,18 @@ public sealed partial class NotchRenderer
         canvas.DrawText("Shelf", body.Left, body.Top + 17f, SKTextAlign.Left, _compactFont, _textPaint);
         float shelfTitleW = _compactFont.MeasureText("Shelf");
         _textPaint.Color = frame.TextColor.WithAlpha(subA);
-        string countText = shelf.Files.Count == 0
-            ? "\u00B7 Empty"
-            : $"\u00B7 {shelf.Files.Count} {(shelf.Files.Count == 1 ? "file" : "files")}";
-        canvas.DrawText(countText, body.Left + shelfTitleW + 6f, body.Top + 17f, SKTextAlign.Left, _smallFont, _textPaint);
 
         var clearBtn = new SKRect(body.Right - 26f, body.Top, body.Right, body.Top + barH);
         var addBtn = new SKRect(clearBtn.Left - 30f, body.Top, clearBtn.Left - 4f, body.Top + barH);
         var phoneBtn = new SKRect(addBtn.Left - 116f, body.Top, addBtn.Left - 8f, body.Top + barH);
+
+        string countText = shelf.Files.Count == 0
+            ? "\u00B7 Empty"
+            : (!shelf.IsPhoneTransferActive && !string.IsNullOrWhiteSpace(shelf.StatusNote)
+                ? $"\u00B7 {shelf.StatusNote}"
+                : $"\u00B7 {shelf.Files.Count} {(shelf.Files.Count == 1 ? "file" : "files")}");
+        float subMaxW = MathF.Max(20f, phoneBtn.Left - (body.Left + shelfTitleW + 6f) - 8f);
+        canvas.DrawText(FitTextWithEllipsis(countText, _smallFont, subMaxW), body.Left + shelfTitleW + 6f, body.Top + 17f, SKTextAlign.Left, _smallFont, _textPaint);
 
         dynamicHits.Add(new NotchDynamicHit(phoneBtn, NotchControlId.ShelfSendToPhone));
         dynamicHits.Add(new NotchDynamicHit(addBtn, NotchControlId.ShelfAddFiles));
@@ -1239,7 +1243,7 @@ public sealed partial class NotchRenderer
 
     private static void DrawCoverImage(SKCanvas canvas, SKImage image, SKRect destRect, SKPaint paint)
     {
-        if (image.Width <= 0 || image.Height <= 0 || destRect.Width <= 0 || destRect.Height <= 0)
+        if (image.Handle == 0 || image.Width <= 0 || image.Height <= 0 || destRect.Width <= 0 || destRect.Height <= 0)
         {
             return;
         }
@@ -1435,7 +1439,7 @@ public sealed partial class NotchRenderer
             var camArea = new SKRect(rightL, body.Top + 2f, body.Right, body.Bottom - 2f);
             DrawGlassCard(canvas, camArea, 13f, isLight, alphaFactor);
 
-            if (calls.CameraPreviewFrame is SKImage camImg)
+            if (calls.CameraPreviewFrame is SKImage camImg && camImg.Handle != 0)
             {
                 canvas.Save();
                 _clipPath.Reset();
@@ -1748,7 +1752,7 @@ public sealed partial class NotchRenderer
             // Signature NotchPixel 2-column QR split filling almost full body height
             float qrSz = MathF.Min(body.Height - 2f, MathF.Min(body.Width * 0.44f, 152f));
             var qrBox = new SKRect(body.Right - qrSz, body.MidY - qrSz * 0.5f, body.Right, body.MidY + qrSz * 0.5f);
-            QrCodeEncoder.DrawOnCanvas(canvas, deck.PairingUrl, qrBox, 16f, (byte)(255 * alphaFactor), quietZone: 2);
+            QrCodeEncoder.DrawOnCanvas(canvas, deck.PairingUrl, qrBox, 12f, (byte)(255 * alphaFactor), quietZone: 4);
 
             float leftW = MathF.Max(100f, qrBox.Left - body.Left - 14f);
             _textPaint.Color = frame.TextColor.WithAlpha(a);

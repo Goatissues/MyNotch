@@ -125,11 +125,14 @@ public sealed class PcDeckService : IDisposable
     private string _localIp = "127.0.0.1";
     private string _pairCode = string.Empty;
     private DateTime _pairCodeExpiresUtc = DateTime.MinValue;
+    private string _prevPairCode = string.Empty;
+    private DateTime _prevPairCodeExpiresUtc = DateTime.MinValue;
     private PendingPairEntry? _pendingPair;
 
     private bool _showQr;
     private bool _showTutorial;
     private bool _firewallBlocking;
+    private int _firewallUacAutoPrompted;
     private string _statusNote = "Off until you turn it on";
     private DateTime _lastPingSentUtc = DateTime.MinValue;
     private int _netRefreshPending;
@@ -263,7 +266,8 @@ public sealed class PcDeckService : IDisposable
     public void UpdateMedia(MediaState media)
     {
         _lastMedia = media;
-        string artKey = $"{media.Title}|{media.Artist}|{(media.AlbumArt is not null ? 1 : 0)}";
+        bool hasValidArt = media.AlbumArt is { Handle: not 0 };
+        string artKey = $"{media.Title}|{media.Artist}|{(hasValidArt ? 1 : 0)}";
         if (!string.Equals(artKey, _lastArtKey, StringComparison.Ordinal))
         {
             _lastArtKey = artKey;
@@ -318,10 +322,80 @@ public sealed class PcDeckService : IDisposable
         RebuildSnapshot(broadcast: true);
     }
 
+    public void RecheckFirewall()
+    {
+        if (_disposed || _listener is null) return;
+        _ = Task.Run(() => NetworkFirewallHelper.IsInboundBlockedForCurrentApp())
+            .ContinueWith(t =>
+            {
+                if (!t.IsCompletedSuccessfully || _disposed || _listener is null) return;
+                bool fw = t.Result;
+                _ = _dispatcher.BeginInvoke(() =>
+                {
+                    if (_disposed || _listener is null) return;
+                    if (_firewallBlocking != fw)
+                    {
+                        _firewallBlocking = fw;
+                        PublishState();
+                    }
+                });
+            }, CancellationToken.None);
+    }
+
+    public bool HasConnectedClients => _listener is not null && !_clients.IsEmpty;
+
+    public (bool Sent, int FileCount, string DeviceName) PushShelfToConnectedPhone()
+    {
+        if (_disposed || _listener is null || _clients.IsEmpty)
+        {
+            return (false, 0, string.Empty);
+        }
+
+        IReadOnlyList<ShelfFileItem> files = _snap.ShelfFiles;
+        string deviceName = _clients.Values.FirstOrDefault()?.DeviceName ?? "Phone";
+        if (files.Count == 0)
+        {
+            return (false, 0, deviceName);
+        }
+
+        string json = BuildShelfPushJson(files);
+        CancellationToken ct = _cts?.Token ?? CancellationToken.None;
+        foreach (WsClient client in _clients.Values)
+        {
+            _ = SendTextFrameAsync(client, json, ct);
+        }
+
+        _statusNote = $"Pushed {files.Count} {(files.Count == 1 ? "file" : "files")} to {deviceName}";
+        PublishState();
+        return (true, files.Count, deviceName);
+    }
+
     public void TogglePower()
     {
         if (_listener is not null) Stop();
         else Start();
+    }
+
+    public void EnsureQrOpen()
+    {
+        if (_disposed) return;
+        bool wasRunning = _listener is not null;
+        if (!wasRunning)
+        {
+            Start();
+            if (_listener is null) return;
+        }
+        _showQr = true;
+        _showTutorial = false;
+        string? freshIp = ResolveLocalLanIpv4();
+        if (!string.IsNullOrWhiteSpace(freshIp)) _localIp = freshIp;
+        RefreshPairingCode();
+        if (wasRunning)
+        {
+            MaybeAutoFixFirewallOnce();
+            ScheduleLanIpRefresh();
+        }
+        PublishState();
     }
 
     public void ToggleQr()
@@ -339,6 +413,11 @@ public sealed class PcDeckService : IDisposable
             string? freshIp = ResolveLocalLanIpv4();
             if (!string.IsNullOrWhiteSpace(freshIp)) _localIp = freshIp;
             RefreshPairingCode();
+            if (wasRunning)
+            {
+                MaybeAutoFixFirewallOnce();
+            }
+            ScheduleLanIpRefresh();
         }
         PublishState();
     }
@@ -469,6 +548,59 @@ public sealed class PcDeckService : IDisposable
         PublishState();
     }
 
+    private static (TcpListener? Listener, int Port, Exception? Error) BindResilientListener()
+    {
+        static IEnumerable<int> CandidatePorts()
+        {
+            for (int port = DefaultPort; port < DefaultPort + 12; port++) yield return port;
+            for (int port = 18421; port <= 18432; port++) yield return port;
+            yield return 0; // OS-assigned ephemeral port if WinNAT reserved both fixed ranges
+        }
+
+        Exception? lastErr = null;
+        foreach (int port in CandidatePorts())
+        {
+            TcpListener? candidate = null;
+            try
+            {
+                candidate = new TcpListener(IPAddress.Any, port);
+                candidate.Start(32);
+                int boundPort = ((IPEndPoint)candidate.LocalEndpoint).Port;
+                return (candidate, boundPort, null);
+            }
+            catch (Exception ex)
+            {
+                lastErr = ex;
+                try { candidate?.Stop(); } catch { }
+            }
+        }
+        return (null, 0, lastErr);
+    }
+
+    private void MaybeAutoFixFirewallOnce()
+    {
+        CancellationToken serverCt = _cts?.Token ?? CancellationToken.None;
+        _ = Task.Run(() => NetworkFirewallHelper.IsInboundBlockedForCurrentApp(), serverCt)
+            .ContinueWith(t =>
+            {
+                if (!t.IsCompletedSuccessfully || _disposed || serverCt.IsCancellationRequested || _listener is null) return;
+                bool blocked = t.Result;
+                _ = _dispatcher.BeginInvoke(() =>
+                {
+                    if (_disposed || _listener is null) return;
+                    if (_firewallBlocking != blocked)
+                    {
+                        _firewallBlocking = blocked;
+                        PublishState();
+                    }
+                });
+                if (blocked && Interlocked.CompareExchange(ref _firewallUacAutoPrompted, 1, 0) == 0)
+                {
+                    NetworkFirewallHelper.AllowCurrentAppViaUacOrOpenSettings(RecheckFirewall);
+                }
+            }, CancellationToken.None);
+    }
+
     public void Start()
     {
         if (_disposed || _listener is not null) return;
@@ -482,29 +614,18 @@ public sealed class PcDeckService : IDisposable
         }
         _localIp = ip;
 
-        Exception? lastErr = null;
-        for (int port = DefaultPort; port < DefaultPort + 12; port++)
-        {
-            try
-            {
-                var listener = new TcpListener(IPAddress.Any, port);
-                listener.Start();
-                _listener = listener;
-                _boundPort = port;
-                break;
-            }
-            catch (Exception ex)
-            {
-                lastErr = ex;
-            }
-        }
-
-        if (_listener is null)
+        var (listener, boundPort, lastErr) = BindResilientListener();
+        if (listener is null)
         {
             _statusNote = $"Could not bind port: {lastErr?.Message ?? "busy"}";
+            AppLog.Write("PcDeck bind failed", lastErr ?? new InvalidOperationException("No free port"));
             PublishState();
             return;
         }
+
+        _listener = listener;
+        _boundPort = boundPort;
+        AppLog.Write("PcDeck", $"Listening on {_localIp}:{_boundPort}");
 
         bool hasSavedDevices;
         lock (_storeLock)
@@ -524,20 +645,7 @@ public sealed class PcDeckService : IDisposable
         _telemetryTimer.Start();
         CancellationToken serverCt = _cts.Token;
         _ = Task.Run(() => AcceptLoopAsync(_listener, serverCt));
-        _ = Task.Run(() => NetworkFirewallHelper.IsInboundBlockedForCurrentApp(), serverCt)
-            .ContinueWith(t =>
-            {
-                if (!t.IsCompletedSuccessfully || _disposed || serverCt.IsCancellationRequested || _listener is null) return;
-                if (t.Result)
-                {
-                    _ = _dispatcher.BeginInvoke(() =>
-                    {
-                        if (_disposed || _listener is null) return;
-                        _firewallBlocking = true;
-                        PublishState();
-                    });
-                }
-            }, CancellationToken.None);
+        MaybeAutoFixFirewallOnce();
         PublishState();
     }
 
@@ -549,6 +657,8 @@ public sealed class PcDeckService : IDisposable
         {
             _pairCode = string.Empty;
             _pairCodeExpiresUtc = DateTime.MinValue;
+            _prevPairCode = string.Empty;
+            _prevPairCodeExpiresUtc = DateTime.MinValue;
             if (_pendingPair is not null) _pendingPair.Status = "denied";
             _pendingPair = null;
         }
@@ -580,6 +690,11 @@ public sealed class PcDeckService : IDisposable
         int num = RandomNumberGenerator.GetInt32(100000, 1000000);
         lock (_pairLock)
         {
+            if (_showQr && !string.IsNullOrEmpty(_pairCode))
+            {
+                _prevPairCode = _pairCode;
+                _prevPairCodeExpiresUtc = DateTime.UtcNow.AddSeconds(60);
+            }
             _pairCode = num.ToString("D6");
             _pairCodeExpiresUtc = DateTime.UtcNow.AddSeconds(120);
         }
@@ -648,8 +763,8 @@ public sealed class PcDeckService : IDisposable
                     continue;
                 }
                 tcp.NoDelay = true;
-                tcp.ReceiveTimeout = 5000;
-                tcp.SendTimeout = 5000;
+                tcp.ReceiveTimeout = 10000;
+                tcp.SendTimeout = 60000;
                 _ = Task.Run(() => HandleConnectionAsync(tcp, ct), ct);
             }
             catch (OperationCanceledException) { break; }
@@ -1102,11 +1217,18 @@ public sealed class PcDeckService : IDisposable
     private bool IsValidPairCode(string code)
     {
         string normalized = new(code.Where(char.IsDigit).ToArray());
+        DateTime now = DateTime.UtcNow;
         lock (_pairLock)
         {
-            return !string.IsNullOrEmpty(_pairCode) &&
-                   DateTime.UtcNow <= _pairCodeExpiresUtc &&
-                   ConstantTimeStringEquals(normalized, _pairCode);
+            if (!string.IsNullOrEmpty(_pairCode) &&
+                now <= _pairCodeExpiresUtc &&
+                ConstantTimeStringEquals(normalized, _pairCode))
+            {
+                return true;
+            }
+            return !string.IsNullOrEmpty(_prevPairCode) &&
+                   now <= _prevPairCodeExpiresUtc &&
+                   ConstantTimeStringEquals(normalized, _prevPairCode);
         }
     }
 
@@ -1739,6 +1861,29 @@ public sealed class PcDeckService : IDisposable
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
+    private static string BuildShelfPushJson(IReadOnlyList<ShelfFileItem> files)
+    {
+        using var ms = new MemoryStream(512);
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            w.WriteStartObject();
+            w.WriteString("type", "shelf_push");
+            w.WriteStartArray("files");
+            foreach (ShelfFileItem f in files)
+            {
+                w.WriteStartObject();
+                w.WriteString("id", f.Id.ToString());
+                w.WriteString("name", f.FileName);
+                w.WriteString("ext", string.IsNullOrWhiteSpace(f.ExtensionBadge) ? "FILE" : f.ExtensionBadge);
+                w.WriteNumber("sizeBytes", f.SizeBytes);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
     private void PublishState()
     {
         bool running = _listener is not null;
@@ -2147,6 +2292,7 @@ public sealed class PcDeckService : IDisposable
             "Connection: close\r\n\r\n";
         await stream.WriteAsync(Encoding.ASCII.GetBytes(hdr), ct).ConfigureAwait(false);
         if (body.Length > 0) await stream.WriteAsync(body, ct).ConfigureAwait(false);
+        await stream.FlushAsync(ct).ConfigureAwait(false);
     }
 
     private static string ComputeWebSocketAccept(string key)
@@ -2196,7 +2342,8 @@ public sealed class PcDeckService : IDisposable
 
                 string desc = $"{ni.Name} {ni.Description}".ToLowerInvariant();
                 if (desc.Contains("virtual") || desc.Contains("hyper-v") || desc.Contains("vmware") ||
-                    desc.Contains("wsl") || desc.Contains("vethernet") || desc.Contains("bluetooth") ||
+                    desc.Contains("wsl") || desc.Contains("docker") || desc.Contains("virtualbox") ||
+                    desc.Contains("vethernet") || desc.Contains("bluetooth") ||
                     desc.Contains("wireguard") || desc.Contains("wintun") || desc.Contains("tap-") ||
                     desc.Contains("tailscale") || desc.Contains("zerotier"))
                 {
@@ -2204,7 +2351,10 @@ public sealed class PcDeckService : IDisposable
                 }
 
                 IPInterfaceProperties props = ni.GetIPProperties();
-                bool hasGw = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(g.Address));
+                bool hasGw = props.GatewayAddresses.Any(g =>
+                    g.Address.AddressFamily == AddressFamily.InterNetwork &&
+                    !IPAddress.Any.Equals(g.Address) &&
+                    !IPAddress.IsLoopback(g.Address));
                 foreach (UnicastIPAddressInformation addr in props.UnicastAddresses)
                 {
                     if (addr.Address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(addr.Address)) continue;
@@ -2213,7 +2363,7 @@ public sealed class PcDeckService : IDisposable
 
                     int score = (ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? 50 :
                                  ni.NetworkInterfaceType == NetworkInterfaceType.Ethernet ? 30 : 10)
-                              + (hasGw ? 40 : 0)
+                              + (hasGw ? 100 : 0)
                               + (ip.StartsWith("192.168.", StringComparison.Ordinal) || ip.StartsWith("10.", StringComparison.Ordinal) ? 10 : 0);
                     candidates.Add((score, ip));
                 }
@@ -2230,7 +2380,7 @@ public sealed class PcDeckService : IDisposable
 
     private static byte[]? EncodeSkImagePng(SKImage? image, int maxSide)
     {
-        if (image is null) return null;
+        if (image is null || image.Handle == 0 || image.Width <= 0 || image.Height <= 0) return null;
         try
         {
             float scale = MathF.Min(1f, (float)maxSide / Math.Max(image.Width, image.Height));
@@ -2804,7 +2954,8 @@ public sealed class PcDeckService : IDisposable
       .txt:focus{border-color:var(--border2)}
       .clip{font-family:var(--mono);font-size:12.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word;max-height:120px;overflow:auto;color:var(--txt);user-select:text;-webkit-user-select:text}
       .flist{display:flex;flex-direction:column;gap:8px}
-      .frow{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:10px 12px;min-width:0}
+      .frow{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:10px 12px;min-width:0;transition:border-color 220ms var(--ease)}
+      .frow.pushed{border-color:var(--live)}
       .fext{width:44px;height:44px;border-radius:12px;background:var(--card2);border:1px solid var(--border);display:grid;place-items:center;font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;flex-shrink:0;color:var(--txt);overflow:hidden}
       .fmeta{flex:1;min-width:0}
       .fname{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -3011,7 +3162,7 @@ public sealed class PcDeckService : IDisposable
             <div class="clip" id="clipTxt"></div>
           </div>
     
-          <div class="lbl">On your PC Shelf</div>
+          <div class="card-hd" style="margin:6px 0 0"><div class="lbl" style="margin:0">On your PC Shelf</div><button class="btn sm" id="shelfDlAllBtn" style="display:none" onclick="downloadAllShelf()">Save all</button></div>
           <div class="flist" id="shelfList">
             <div class="empty">Drop any file onto the Notch Shelf on your PC and it will appear here instantly for 1-tap download.</div>
           </div>
@@ -3128,7 +3279,13 @@ public sealed class PcDeckService : IDisposable
           retryTimer = setTimeout(() => connect(false), 1800);
         });
       };
-      ws.onmessage = (e) => { try { applyTelemetry(JSON.parse(e.data)); } catch {} };
+      ws.onmessage = (e) => {
+        try {
+          const d = JSON.parse(e.data);
+          if (d.type === 'shelf_push') { handleShelfPush(d); return; }
+          applyTelemetry(d);
+        } catch {}
+      };
     }
     function send(obj){ if(ws && ws.readyState===1) ws.send(JSON.stringify(obj)); }
     
@@ -3231,12 +3388,45 @@ public sealed class PcDeckService : IDisposable
       return (b/(1024*1024*1024)).toFixed(2) + ' GB';
     }
     
-    function renderShelfFiles(files){
-      const sig = files.map(f=>`${f.id}|${f.name}|${f.sizeBytes}`).join(';');
-      if(sig === lastShelfSig) return;
-      lastShelfSig = sig;
+    let lastShelfFiles = [];
+    function triggerShelfDownload(f){
+      if(!f || !f.id) return;
+      const a = document.createElement('a');
+      a.href = shelfUrl('/shelf/download/' + encodeURIComponent(f.id));
+      a.setAttribute('download', f.name || 'file');
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => a.remove(), 1200);
+    }
+    function downloadAllShelf(){
+      if(!Array.isArray(lastShelfFiles) || !lastShelfFiles.length) return;
+      lastShelfFiles.forEach((f, idx) => setTimeout(() => triggerShelfDownload(f), idx * 350));
+    }
+    function handleShelfPush(d){
+      const files = Array.isArray(d.files) ? d.files : [];
+      lastShelfSig = '';
+      renderShelfFiles(files, true);
+      const filesTabBtn = document.querySelector('.dnav[data-v="files"]');
+      if(filesTabBtn) filesTabBtn.click();
       const tag = document.getElementById('shelfCountTag');
-      if(tag) tag.textContent = files.length === 1 ? '1 file' : `${files.length} files`;
+      if(tag) tag.textContent = files.length ? `Received ${files.length} from PC` : '0 files';
+      const list = document.getElementById('shelfList');
+      if(list) list.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      navigator.vibrate?.([14, 40, 14]);
+      if(files.length > 0){
+        files.forEach((f, idx) => setTimeout(() => triggerShelfDownload(f), idx * 350));
+      }
+    }
+    function renderShelfFiles(files, highlight){
+      lastShelfFiles = Array.isArray(files) ? files : [];
+      const sig = files.map(f=>`${f.id}|${f.name}|${f.sizeBytes}`).join(';');
+      if(!highlight && sig === lastShelfSig) return;
+      lastShelfSig = sig;
+      const dlAll = document.getElementById('shelfDlAllBtn');
+      if(dlAll) dlAll.style.display = files.length > 1 ? 'inline-flex' : 'none';
+      const tag = document.getElementById('shelfCountTag');
+      if(tag && !highlight) tag.textContent = files.length === 1 ? '1 file' : `${files.length} files`;
       const list = document.getElementById('shelfList');
       if(!list) return;
       if(!files.length){
@@ -3246,7 +3436,7 @@ public sealed class PcDeckService : IDisposable
       const frag = document.createDocumentFragment();
       for(const f of files){
         const row = document.createElement('div');
-        row.className = 'frow';
+        row.className = highlight ? 'frow pushed' : 'frow';
         const ext = document.createElement('div');
         ext.className = 'fext';
         ext.textContent = (f.ext || 'FILE').slice(0,4);

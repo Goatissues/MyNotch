@@ -2315,12 +2315,12 @@
 
                                     <Border Style="{StaticResource RowDivider}" />
 
-                                    <CheckBox x:Name="StripFpsCheck" Content="Show live FPS counter (anti-cheat-safe ETW)" Margin="0,0,0,4"
-                                              ToolTip="Uses Windows DXGI/D3D9 ETW events with zero game injection. Requires Administrator or Performance Log Users group."
+                                    <CheckBox x:Name="StripFpsCheck" Content="Show live FPS, 1% low and frametime (anti-cheat-safe ETW)" Margin="0,0,0,4"
+                                              ToolTip="Uses Windows DXGI/D3D9 ETW events with zero game injection. Requires Administrator or Performance Log Users group (auto-hides if unavailable)."
                                               Checked="ControlChanged" Unchecked="ControlChanged" />
-                                    <CheckBox x:Name="StripGpuCheck" Content="Show GPU load and temperature" Margin="0,0,0,4"
+                                    <CheckBox x:Name="StripGpuCheck" Content="Show GPU load, temperature and VRAM" Margin="0,0,0,4"
                                               Checked="ControlChanged" Unchecked="ControlChanged" />
-                                    <CheckBox x:Name="StripUsageBarsCheck" Content="Show live sparklines and RAM ring" Margin="0,0,0,4"
+                                    <CheckBox x:Name="StripUsageBarsCheck" Content="Show frametime (ms) and micro load bars" Margin="0,0,0,4"
                                               Checked="ControlChanged" Unchecked="ControlChanged" />
                                     <CheckBox x:Name="StripNetworkCheck" Content="Show live network download speed" Margin="0,0,0,4"
                                               Checked="ControlChanged" Unchecked="ControlChanged" />

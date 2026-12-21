@@ -22,10 +22,13 @@ public readonly record struct SystemStatus(
     public string LocationStatus { get; init; } = "";
     public float? GpuPercent { get; init; }
     public int? GpuTempC { get; init; }
+    public float? VramUsedGb { get; init; }
     public float[]? CpuHistory { get; init; }
     public float[]? GpuHistory { get; init; }
     public float[]? RamHistory { get; init; }
     public int? Fps { get; init; }
+    public int? OnePercentLowFps { get; init; }
+    public float? FrameTimeMs { get; init; }
     public float[]? FpsHistory { get; init; }
     public bool FpsPermissionDenied { get; init; }
 

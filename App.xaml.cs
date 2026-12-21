@@ -93,6 +93,8 @@ public partial class App : Application
         StartSingleInstanceActivationListener();
 
         DispatcherUnhandledException += OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException += OnCurrentDomainUnhandledException;
+        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
         _config = ConfigStore.Load();
         _config.EnableGlassTaskbar = false;
@@ -212,7 +214,8 @@ public partial class App : Application
         _phoneQrPopover = new PhoneQrPopoverWindow(_config);
         _phoneQrPopover.AttachOwner(_notchWindow.Handle);
         _phoneQrPopover.CloseRequested += () => _pcDeckService?.HideQr();
-        _phoneQrPopover.OpenFirewallSettingsRequested += NetworkFirewallHelper.OpenFirewallOrNetworkSettings;
+        _phoneQrPopover.OpenFirewallSettingsRequested += () =>
+            NetworkFirewallHelper.AllowCurrentAppViaUacOrOpenSettings(() => _pcDeckService?.RecheckFirewall());
         _notchWindow.TopmostAsserted += () => _phoneQrPopover?.EnsureAboveNotch();
         _shelfService.StateChanged += state =>
         {
@@ -224,7 +227,34 @@ public partial class App : Application
         _notchWindow.FilesDroppedOnNotch += paths => _shelfService?.AddPaths(paths);
         _notchWindow.ShelfAddFilesRequested += () => _shelfService?.PromptAddFiles();
         _notchWindow.ShelfClearAllRequested += () => _shelfService?.ClearAll();
-        _notchWindow.ShelfSendToPhoneRequested += () => _pcDeckService?.ToggleQr();
+        _notchWindow.ShelfSendToPhoneRequested += () =>
+        {
+            if (_shelfService?.Current.IsPhoneTransferActive == true)
+            {
+                _pcDeckService?.HideQr();
+                return;
+            }
+
+            if (_pcDeckService is { HasConnectedClients: true })
+            {
+                var (sent, fileCount, deviceName) = _pcDeckService.PushShelfToConnectedPhone();
+                if (sent)
+                {
+                    _shelfService?.SetTransientNotice($"Sent {fileCount} to {deviceName}");
+                }
+                else
+                {
+                    string target = string.IsNullOrWhiteSpace(deviceName) ? "phone" : deviceName;
+                    string msg = (_shelfService?.Current.Files.Count ?? 0) > 0
+                        ? "Folders can't be pushed — drop files"
+                        : $"Drop files first — {target} connected";
+                    _shelfService?.SetTransientNotice(msg);
+                }
+                return;
+            }
+
+            _pcDeckService?.EnsureQrOpen();
+        };
         _notchWindow.ShelfOpenFileRequested += id => _shelfService?.OpenFile(id);
         _notchWindow.ShelfRemoveFileRequested += id => _shelfService?.RemoveFile(id);
         _notchWindow.ShelfRevealFileRequested += id => _shelfService?.RevealFile(id);
@@ -431,7 +461,8 @@ public partial class App : Application
         _notchWindow.PcDeckSaveDeviceRequested += id => _pcDeckService?.SaveDevice(id);
         _notchWindow.PcDeckRemoveDeviceRequested += id => _pcDeckService?.RevokeDevice(id);
         _notchWindow.PcDeckForgetDevicesRequested += () => _pcDeckService?.ForgetAllDevices();
-        _notchWindow.PcDeckOpenFirewallRequested += NetworkFirewallHelper.OpenFirewallOrNetworkSettings;
+        _notchWindow.PcDeckOpenFirewallRequested += () =>
+            NetworkFirewallHelper.AllowCurrentAppViaUacOrOpenSettings(() => _pcDeckService?.RecheckFirewall());
 
         _ = _mediaService.InitializeAsync();
         _ = Task.Run(async () =>
@@ -636,12 +667,21 @@ public partial class App : Application
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         AppLog.Write("Unhandled dispatcher exception", e.Exception);
-        MessageBox.Show(
-            $"Unexpected error:\n{e.Exception.Message}",
-            "MyNotch Error",
-            MessageBoxButton.OK,
-            MessageBoxImage.Error);
         e.Handled = true;
+    }
+
+    private static void OnCurrentDomainUnhandledException(object? sender, UnhandledExceptionEventArgs e)
+    {
+        if (e.ExceptionObject is Exception ex)
+        {
+            AppLog.Write($"AppDomain unhandled exception (terminating={e.IsTerminating})", ex);
+        }
+    }
+
+    private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
+    {
+        AppLog.Write("Unobserved task exception", e.Exception);
+        e.SetObserved();
     }
 
     private void OpenSettings()

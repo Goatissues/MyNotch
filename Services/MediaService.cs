@@ -17,14 +17,18 @@ namespace MyNotch.Services;
 public sealed class MediaService : IDisposable
 {
     private const int MaxArtCacheEntries = 24;
+    private const long RetiredArtGraceMs = 8000;
+    private const int MaxRetiredArtCount = 10;
     private static readonly HttpClient ArtHttp = CreateArtHttpClient();
 
     private readonly Dispatcher _dispatcher;
     private readonly SemaphoreSlim _syncLock = new(1, 1);
     private readonly object _sessionLock = new();
     private readonly object _artCacheLock = new();
+    private readonly object _retiredLock = new();
     private readonly Dictionary<string, (SKImage? Art, SKColor? Color)> _artLruMap = new(StringComparer.Ordinal);
     private readonly LinkedList<string> _artLruOrder = new();
+    private readonly Queue<(SKImage Image, long DisposeAfterTick)> _retiredArt = new();
 
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _currentSession;
@@ -255,27 +259,55 @@ public sealed class MediaService : IDisposable
             var controls = playback.Controls;
             bool isPlaying = playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
             bool canPlayPause = controls is not null && (controls.IsPlayPauseToggleEnabled || controls.IsPauseEnabled || controls.IsPlayEnabled);
+            bool canNext = controls?.IsNextEnabled ?? false;
+            bool canPrevious = controls?.IsPreviousEnabled ?? false;
+            bool canSeek = (controls?.IsPlaybackPositionEnabled ?? false) && duration > TimeSpan.Zero;
+            DateTimeOffset updatedUtc = timeline.LastUpdatedTime == default ? DateTimeOffset.UtcNow : timeline.LastUpdatedTime;
+            bool hasDuration = duration > TimeSpan.Zero;
 
-            var updated = new MediaState
+            // Construct the derived MediaState on the UI thread against live CurrentState so
+            // AlbumArt is never captured from a background thread and disposed mid-dispatch.
+            _dispatcher.BeginInvoke(() =>
             {
-                HasSession = true,
-                IsPlaying = isPlaying,
-                Title = prev.Title,
-                Artist = prev.Artist,
-                AlbumTitle = prev.AlbumTitle,
-                SourceApp = prev.SourceApp,
-                Position = position,
-                Duration = duration,
-                LastUpdatedUtc = timeline.LastUpdatedTime == default ? DateTimeOffset.UtcNow : timeline.LastUpdatedTime,
-                CanPlayPause = canPlayPause,
-                CanNext = controls?.IsNextEnabled ?? prev.CanNext,
-                CanPrevious = controls?.IsPreviousEnabled ?? prev.CanPrevious,
-                CanSeek = (controls?.IsPlaybackPositionEnabled ?? false) && duration > TimeSpan.Zero,
-                AlbumArt = prev.AlbumArt,
-                AmbientColor = prev.AmbientColor
-            };
+                if (_disposed || !ReferenceEquals(session, GetCurrentSession()))
+                {
+                    return;
+                }
 
-            PublishState(updated);
+                DrainRetiredArt(disposeAll: false);
+                MediaState live = CurrentState;
+                if (!live.HasSession)
+                {
+                    return;
+                }
+
+                SKImage? liveArt = IsValidImage(_cachedAlbumArt)
+                    ? _cachedAlbumArt
+                    : (IsValidImage(live.AlbumArt) ? live.AlbumArt : null);
+                SKColor? liveAmbient = liveArt is not null ? (_cachedAmbientColor ?? live.AmbientColor) : null;
+
+                var updated = new MediaState
+                {
+                    HasSession = true,
+                    IsPlaying = isPlaying,
+                    Title = live.Title,
+                    Artist = live.Artist,
+                    AlbumTitle = live.AlbumTitle,
+                    SourceApp = live.SourceApp,
+                    Position = position,
+                    Duration = hasDuration ? duration : live.Duration,
+                    LastUpdatedUtc = updatedUtc,
+                    CanPlayPause = canPlayPause,
+                    CanNext = controls is not null ? canNext : live.CanNext,
+                    CanPrevious = controls is not null ? canPrevious : live.CanPrevious,
+                    CanSeek = canSeek,
+                    AlbumArt = liveArt,
+                    AmbientColor = liveAmbient
+                };
+
+                CurrentState = updated;
+                StateChanged?.Invoke(updated);
+            });
             return true;
         }
         catch
@@ -425,7 +457,7 @@ public sealed class MediaService : IDisposable
                 AmbientColor = ambientColor
             };
 
-            PublishState(snapshot, oldArtToDispose);
+            PublishState(snapshot, oldArtToDispose, preserveLiveArt: !(trackChanged || thumbChanged));
         }
         finally
         {
@@ -709,7 +741,87 @@ public sealed class MediaService : IDisposable
         }
     }
 
-    private void PublishState(MediaState state, SKImage? oldArtToDispose = null)
+    private static bool IsValidImage(SKImage? image) => image is not null && image.Handle != 0;
+
+    private void RetireAlbumArt(SKImage? image)
+    {
+        if (image is null)
+        {
+            return;
+        }
+
+        if (_disposed || _dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
+        {
+            if (image.Handle != 0) image.Dispose();
+            return;
+        }
+
+        long nowTick = Environment.TickCount64;
+        lock (_retiredLock)
+        {
+            if (image.Handle != 0 && !_retiredArt.Any(x => ReferenceEquals(x.Image, image)))
+            {
+                _retiredArt.Enqueue((image, nowTick + RetiredArtGraceMs));
+            }
+        }
+        DrainRetiredArt(disposeAll: false);
+    }
+
+    private void DrainRetiredArt(bool disposeAll)
+    {
+        List<SKImage>? toDispose = null;
+        long nowTick = Environment.TickCount64;
+        lock (_retiredLock)
+        {
+            while (_retiredArt.Count > 0)
+            {
+                var head = _retiredArt.Peek();
+                if (!disposeAll && _retiredArt.Count <= MaxRetiredArtCount && nowTick < head.DisposeAfterTick)
+                {
+                    break;
+                }
+                _retiredArt.Dequeue();
+                (toDispose ??= new List<SKImage>()).Add(head.Image);
+            }
+        }
+
+        if (toDispose is null)
+        {
+            return;
+        }
+
+        foreach (SKImage img in toDispose)
+        {
+            try
+            {
+                if (img.Handle != 0) img.Dispose();
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private static MediaState WithArtwork(MediaState source, SKImage? albumArt, SKColor? ambientColor) => new()
+    {
+        HasSession = source.HasSession,
+        IsPlaying = source.IsPlaying,
+        Title = source.Title,
+        Artist = source.Artist,
+        AlbumTitle = source.AlbumTitle,
+        SourceApp = source.SourceApp,
+        Position = source.Position,
+        Duration = source.Duration,
+        LastUpdatedUtc = source.LastUpdatedUtc,
+        CanPlayPause = source.CanPlayPause,
+        CanNext = source.CanNext,
+        CanPrevious = source.CanPrevious,
+        CanSeek = source.CanSeek,
+        AlbumArt = albumArt,
+        AmbientColor = ambientColor
+    };
+
+    private void PublishState(MediaState state, SKImage? oldArtToDispose = null, bool preserveLiveArt = false)
     {
         try
         {
@@ -719,19 +831,37 @@ public sealed class MediaService : IDisposable
                 {
                     if (!_disposed)
                     {
-                        CurrentState = state;
-                        StateChanged?.Invoke(state);
+                        DrainRetiredArt(disposeAll: false);
+                        MediaState published = state;
+                        if (preserveLiveArt)
+                        {
+                            SKImage? liveArt = IsValidImage(_cachedAlbumArt) ? _cachedAlbumArt : null;
+                            published = WithArtwork(published, liveArt, liveArt is not null ? _cachedAmbientColor : null);
+                        }
+                        else if (published.AlbumArt is not null && !IsValidImage(published.AlbumArt))
+                        {
+                            published = WithArtwork(published, null, null);
+                        }
+
+                        CurrentState = published;
+                        StateChanged?.Invoke(published);
                     }
                 }
                 finally
                 {
-                    oldArtToDispose?.Dispose();
+                    if (oldArtToDispose is not null && !ReferenceEquals(oldArtToDispose, CurrentState.AlbumArt))
+                    {
+                        RetireAlbumArt(oldArtToDispose);
+                    }
                 }
             });
         }
         catch (InvalidOperationException)
         {
-            oldArtToDispose?.Dispose();
+            if (oldArtToDispose is not null && oldArtToDispose.Handle != 0)
+            {
+                oldArtToDispose.Dispose();
+            }
         }
     }
 
@@ -750,19 +880,19 @@ public sealed class MediaService : IDisposable
         _cachedAlbumArt = null;
         if (toDispose is not null)
         {
-            if (_dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
+            if (_disposed || _dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
             {
-                toDispose.Dispose();
+                if (toDispose.Handle != 0) toDispose.Dispose();
                 return;
             }
 
             try
             {
-                _dispatcher.BeginInvoke(toDispose.Dispose);
+                _dispatcher.BeginInvoke(() => RetireAlbumArt(toDispose));
             }
             catch (InvalidOperationException)
             {
-                toDispose.Dispose();
+                if (toDispose.Handle != 0) toDispose.Dispose();
             }
         }
     }
@@ -1014,11 +1144,18 @@ public sealed class MediaService : IDisposable
                 CanNext = prev.CanNext,
                 CanPrevious = prev.CanPrevious,
                 CanSeek = prev.CanSeek,
-                AlbumArt = newImage,
+                AlbumArt = IsValidImage(newImage) ? newImage : null,
                 AmbientColor = ambient
             };
             StateChanged?.Invoke(CurrentState);
-            old?.Dispose();
+            if (old is not null && !ReferenceEquals(old, CurrentState.AlbumArt))
+            {
+                RetireAlbumArt(old);
+            }
+            else
+            {
+                DrainRetiredArt(disposeAll: false);
+            }
         });
     }
 
@@ -1031,10 +1168,13 @@ public sealed class MediaService : IDisposable
                 _artLruOrder.Remove(key);
                 _artLruOrder.AddFirst(key);
                 image = null;
-                if (entry.Art is not null)
+                if (IsValidImage(entry.Art))
                 {
-                    using SKData encoded = entry.Art.Encode(SKEncodedImageFormat.Png, 90);
-                    image = SKImage.FromEncodedData(encoded);
+                    using SKData? encoded = entry.Art!.Encode(SKEncodedImageFormat.Png, 90);
+                    if (encoded is not null)
+                    {
+                        image = SKImage.FromEncodedData(encoded);
+                    }
                 }
                 color = entry.Color;
                 return image is not null;
@@ -1170,8 +1310,9 @@ public sealed class MediaService : IDisposable
         AttachSession(null);
         try { _artCts?.Cancel(); } catch { }
         _artCts?.Dispose();
-        _cachedAlbumArt?.Dispose();
+        if (_cachedAlbumArt is { Handle: not 0 }) _cachedAlbumArt.Dispose();
         _cachedAlbumArt = null;
+        DrainRetiredArt(disposeAll: true);
         lock (_artCacheLock)
         {
             foreach (var entry in _artLruMap.Values)

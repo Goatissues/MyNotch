@@ -55,6 +55,7 @@ public sealed class CallsPrivacyService : IDisposable
     private IMMDevice? _captureDevice;
     private IAudioEndpointVolume? _captureVolume;
     private IAudioMeterInformation? _captureMeter;
+    private string _captureFriendlyName = "Default Microphone";
 
     private IAudioClient? _monitorAudioClient;
     private IAudioCaptureClient? _monitorCaptureClient;
@@ -85,6 +86,7 @@ public sealed class CallsPrivacyService : IDisposable
     private MediaFrameReader? _frameReader;
     private long _lastCameraFrameTick;
     private int _cameraFramePending;
+    private int _privacyScanRunning;
 
     private bool _disposed;
 
@@ -101,7 +103,7 @@ public sealed class CallsPrivacyService : IDisposable
         {
             Interval = IdlePollActiveInterval
         };
-        _pollTimer.Tick += (_, _) => PollState();
+        _pollTimer.Tick += (_, _) => SchedulePrivacyScan(forcePublish: false);
         _pollTimer.Start();
 
         _meterTimer = new DispatcherTimer(DispatcherPriority.Render, dispatcher)
@@ -111,7 +113,7 @@ public sealed class CallsPrivacyService : IDisposable
         _meterTimer.Tick += (_, _) => TickMicMeter();
 
         _ = RefreshCameraListAsync();
-        PollState();
+        SchedulePrivacyScan(forcePublish: true);
     }
 
     public void SetCallsTabVisible(bool visible)
@@ -162,7 +164,7 @@ public sealed class CallsPrivacyService : IDisposable
     {
         if (_disposed) return;
         _lastInputEnumTick = 0;
-        _cachedInputs = RefreshInputEndpoints();
+        _cachedInputs = RefreshInputEndpoints(_enumerator, _captureDevice);
         if (_cachedInputs.Count > 1)
         {
             string currentId = string.Empty;
@@ -193,7 +195,8 @@ public sealed class CallsPrivacyService : IDisposable
 
                 StopCaptureMonitor();
                 InitCaptureEndpoint();
-                _cachedInputs = RefreshInputEndpoints();
+                _cachedInputs = RefreshInputEndpoints(_enumerator, _captureDevice);
+                _lastInputEnumTick = Environment.TickCount64;
                 _micLevel = 0f;
                 SyncMonitorState();
             }
@@ -302,8 +305,11 @@ public sealed class CallsPrivacyService : IDisposable
         _cameraStatusNote = string.Empty;
         SKImage? old = _cameraPreviewFrame;
         _cameraPreviewFrame = null;
-        PollState(forcePublish: true);
-        old?.Dispose();
+        PublishCameraFrameOnly();
+        if (old is not null)
+        {
+            _ = _dispatcher.BeginInvoke(DispatcherPriority.Background, () => old.Dispose());
+        }
     }
 
     private async Task RefreshCameraListAsync()
@@ -526,8 +532,11 @@ public sealed class CallsPrivacyService : IDisposable
                         SKImage? prev = _cameraPreviewFrame;
                         _cameraPreviewFrame = mirrored;
                         _cameraStatusNote = string.Empty;
-                        PollState(forcePublish: true);
-                        prev?.Dispose();
+                        PublishCameraFrameOnly();
+                        if (prev is not null)
+                        {
+                            _ = _dispatcher.BeginInvoke(DispatcherPriority.Background, () => prev.Dispose());
+                        }
                     }
                     finally
                     {
@@ -592,6 +601,7 @@ public sealed class CallsPrivacyService : IDisposable
         try
         {
             StopCaptureMonitor();
+            _captureFriendlyName = "Default Microphone";
             if (_captureMeter is not null) { try { Marshal.FinalReleaseComObject(_captureMeter); } catch { } _captureMeter = null; }
             if (_captureVolume is not null) { try { Marshal.FinalReleaseComObject(_captureVolume); } catch { } _captureVolume = null; }
             if (_captureDevice is not null) { try { Marshal.FinalReleaseComObject(_captureDevice); } catch { } _captureDevice = null; }
@@ -608,6 +618,7 @@ public sealed class CallsPrivacyService : IDisposable
             if (dev is null) return;
 
             _captureDevice = dev;
+            _captureFriendlyName = ReadFriendlyName(dev);
             Guid iidVol = IidIAudioEndpointVolume;
             if (dev.Activate(ref iidVol, CLSCTX_ALL, 0, out nint ptr) == 0 && ptr != 0)
             {
@@ -792,8 +803,43 @@ public sealed class CallsPrivacyService : IDisposable
         if (MathF.Abs(nextLevel - _micLevel) >= 0.012f || (nextLevel == 0f && _micLevel > 0f) || peakUpdated)
         {
             _micLevel = nextLevel;
-            PollState();
+            PublishMeterOnly();
         }
+    }
+
+    private void PublishMeterOnly()
+    {
+        if (_disposed) return;
+        if (!_callsTabVisible && !_isMicTesting)
+        {
+            return;
+        }
+        float level = Current.IsMicMuted ? 0f : _micLevel;
+        if (MathF.Abs(level - Current.MicInputLevel) < 0.005f &&
+            _micTestPeakPercent == Current.MicTestPeakPercent &&
+            _isMicTesting == Current.IsMicTesting)
+        {
+            return;
+        }
+        Current = Current with
+        {
+            MicInputLevel = level,
+            IsMicTesting = _isMicTesting,
+            MicTestPeakPercent = _micTestPeakPercent
+        };
+        StateChanged?.Invoke(Current);
+    }
+
+    private void PublishCameraFrameOnly()
+    {
+        if (_disposed) return;
+        Current = Current with
+        {
+            IsCameraPreviewOpen = _isCameraPreviewOpen,
+            CameraPreviewFrame = _cameraPreviewFrame,
+            CameraStatusNote = _cameraStatusNote
+        };
+        StateChanged?.Invoke(Current);
     }
 
     private unsafe float DrainCapturePeak(IAudioCaptureClient captureClient)
@@ -845,7 +891,9 @@ public sealed class CallsPrivacyService : IDisposable
         return peak;
     }
 
-    private void PollState(bool forcePublish = false)
+    private void PollState(bool forcePublish = false) => SchedulePrivacyScan(forcePublish);
+
+    private void SchedulePrivacyScan(bool forcePublish)
     {
         if (_disposed) return;
 
@@ -862,13 +910,115 @@ public sealed class CallsPrivacyService : IDisposable
 
         SyncMonitorState();
 
-        string inputName = _captureDevice is not null ? ReadFriendlyName(_captureDevice) : "Default Microphone";
-        string micApp = DetectActiveCapabilityApp("microphone");
-        if (string.IsNullOrEmpty(micApp))
+        // Fast hardware meter update if external call is active on Calls tab
+        if (!_monitorActive && !micMuted && _captureMeter is not null && (_callsTabVisible || Current.MicInUse))
         {
-            micApp = DetectActiveCaptureSessionApp();
+            try
+            {
+                if (_captureMeter.GetPeakValue(out float p) == 0)
+                {
+                    _micLevel = p < 0.0028f ? 0f : MathF.Pow(Math.Clamp(p * 2.6f, 0f, 1f), 0.52f);
+                }
+            }
+            catch { }
         }
-        string camApp = DetectActiveCapabilityApp("webcam");
+
+        long nowTick = Environment.TickCount64;
+        bool needInputEnum = _lastInputEnumTick == 0 || (nowTick - _lastInputEnumTick) >= 5000;
+        if (forcePublish)
+        {
+            PublishSnapshot(
+                micMuted: micMuted,
+                micApp: Current.ActiveMicApp,
+                camApp: Current.ActiveCameraApp,
+                inputs: _cachedInputs,
+                forcePublish: true);
+        }
+
+        if (Interlocked.CompareExchange(ref _privacyScanRunning, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            string micApp = string.Empty;
+            string camApp = string.Empty;
+            IReadOnlyList<AudioEndpointInfo>? newInputs = null;
+            try
+            {
+                if (_disposed) return;
+                micApp = DetectActiveCapabilityApp("microphone");
+                camApp = DetectActiveCapabilityApp("webcam");
+
+                if (string.IsNullOrEmpty(micApp) || needInputEnum)
+                {
+                    Type? enumType = Type.GetTypeFromCLSID(ClsidMmDeviceEnumerator);
+                    if (enumType is not null && Activator.CreateInstance(enumType) is IMMDeviceEnumerator localEnum)
+                    {
+                        try
+                        {
+                            IMMDevice? localDev = null;
+                            try
+                            {
+                                if (localEnum.GetDefaultAudioEndpoint(eCapture, eCommunications, out localDev) != 0 || localDev is null)
+                                {
+                                    localEnum.GetDefaultAudioEndpoint(eCapture, eMultimedia, out localDev);
+                                }
+                                if (string.IsNullOrEmpty(micApp) && localDev is not null)
+                                {
+                                    micApp = DetectActiveCaptureSessionApp(localDev);
+                                }
+                                if (needInputEnum)
+                                {
+                                    newInputs = RefreshInputEndpoints(localEnum, localDev);
+                                }
+                            }
+                            finally
+                            {
+                                if (localDev is not null)
+                                {
+                                    try { Marshal.FinalReleaseComObject(localDev); } catch { }
+                                }
+                            }
+                        }
+                        finally
+                        {
+                            try { Marshal.FinalReleaseComObject(localEnum); } catch { }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
+            finally
+            {
+                Volatile.Write(ref _privacyScanRunning, 0);
+            }
+
+            if (_disposed) return;
+            _ = _dispatcher.BeginInvoke(() =>
+            {
+                if (_disposed) return;
+                bool liveMuted = false;
+                if (_captureVolume is not null)
+                {
+                    try { _captureVolume.GetMute(out liveMuted); } catch { }
+                }
+                if (newInputs is not null)
+                {
+                    _cachedInputs = newInputs;
+                    _lastInputEnumTick = Environment.TickCount64;
+                }
+                PublishSnapshot(liveMuted, micApp, camApp, _cachedInputs, forcePublish);
+            });
+        });
+    }
+
+    private void PublishSnapshot(bool micMuted, string micApp, string camApp, IReadOnlyList<AudioEndpointInfo> inputs, bool forcePublish)
+    {
+        if (_disposed) return;
         bool micInUse = !string.IsNullOrEmpty(micApp);
         bool camInUse = !string.IsNullOrEmpty(camApp);
         TimeSpan wantedPoll = micInUse || camInUse || _callsTabVisible ? IdlePollActiveInterval : IdlePollInterval;
@@ -886,28 +1036,7 @@ public sealed class CallsPrivacyService : IDisposable
             _callStartedAt = null;
         }
 
-        // Also update hardware meter if an external app is actively streaming while Calls tab is open
-        if (!_monitorActive && micInUse && !micMuted && _captureMeter is not null)
-        {
-            try
-            {
-                if (_captureMeter.GetPeakValue(out float p) == 0)
-                {
-                    _micLevel = p < 0.0028f ? 0f : MathF.Pow(Math.Clamp(p * 2.6f, 0f, 1f), 0.52f);
-                }
-            }
-            catch { }
-        }
-
         TimeSpan elapsed = _callStartedAt is DateTimeOffset started ? DateTimeOffset.Now - started : TimeSpan.Zero;
-        long nowTick = Environment.TickCount64;
-        if (_lastInputEnumTick == 0 || (nowTick - _lastInputEnumTick) >= 5000)
-        {
-            _cachedInputs = RefreshInputEndpoints();
-            _lastInputEnumTick = nowTick;
-        }
-        IReadOnlyList<AudioEndpointInfo> inputs = _cachedInputs;
-
         CallsPrivacyState next = new(
             MicInUse: micInUse,
             CameraInUse: camInUse,
@@ -915,7 +1044,7 @@ public sealed class CallsPrivacyService : IDisposable
             ActiveMicApp: micApp,
             ActiveCameraApp: camApp,
             CallElapsed: elapsed,
-            InputDeviceName: inputName,
+            InputDeviceName: _captureFriendlyName,
             InputDevices: inputs,
             IsTestingAudio: _isTestingAudio,
             MicInputLevel: micMuted ? 0f : _micLevel,
@@ -934,16 +1063,16 @@ public sealed class CallsPrivacyService : IDisposable
         }
     }
 
-    private IReadOnlyList<AudioEndpointInfo> RefreshInputEndpoints()
+    private static IReadOnlyList<AudioEndpointInfo> RefreshInputEndpoints(IMMDeviceEnumerator? enumerator, IMMDevice? captureDevice)
     {
-        if (_enumerator is null) return Array.Empty<AudioEndpointInfo>();
+        if (enumerator is null) return Array.Empty<AudioEndpointInfo>();
         string defaultId = string.Empty;
-        try { _captureDevice?.GetId(out defaultId!); } catch { }
+        try { captureDevice?.GetId(out defaultId!); } catch { }
 
         try
         {
             var list = new List<AudioEndpointInfo>();
-            if (_enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, out IMMDeviceCollection? coll) == 0 && coll is not null)
+            if (enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, out IMMDeviceCollection? coll) == 0 && coll is not null)
             {
                 try
                 {
@@ -976,13 +1105,13 @@ public sealed class CallsPrivacyService : IDisposable
         }
     }
 
-    private string DetectActiveCaptureSessionApp()
+    private static string DetectActiveCaptureSessionApp(IMMDevice? captureDevice)
     {
-        if (_captureDevice is null) return string.Empty;
+        if (captureDevice is null) return string.Empty;
         try
         {
             Guid iidMgr = IidIAudioSessionManager2;
-            if (_captureDevice.Activate(ref iidMgr, CLSCTX_ALL, 0, out nint mgrPtr) != 0 || mgrPtr == 0)
+            if (captureDevice.Activate(ref iidMgr, CLSCTX_ALL, 0, out nint mgrPtr) != 0 || mgrPtr == 0)
             {
                 return string.Empty;
             }
