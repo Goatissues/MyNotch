@@ -32,14 +32,16 @@ public sealed class FpsMonitorService : IDisposable
     private const byte TraceLevelInformation = 4;
 
     private const uint ProcessTraceModeRealTime = 0x00000100;
+    private const uint ProcessTraceModeRawTimestamp = 0x00001000;
     private const uint ProcessTraceModeEventRecord = 0x10000000;
     private const ulong InvalidProcessTraceHandle = unchecked((ulong)-1);
 
-    private const int RingCapacity = 1024;
+    private const int RingCapacity = 2048;
     private const int RingMask = RingCapacity - 1;
-    private const int MaxDeltaSamples = 512;
+    private const int MaxDeltaSamples = 1024;
     private const double MinWindowSeconds = 0.20;
-    private const double SampleWindowSeconds = 1.25;
+    private const double SampleWindowSeconds = 1.15;
+    private const double MaxStaleSeconds = 2.40;
     private const double MaxValidFrameMs = 250.0;
 
     private readonly object _lifecycleLock = new();
@@ -67,6 +69,7 @@ public sealed class FpsMonitorService : IDisposable
     private bool _permissionDenied;
     private bool _loggedPermissionHint;
     private bool _disposed;
+    private long _fileTimeThreshold;
 
     public bool PermissionDenied => Volatile.Read(ref _permissionDenied);
 
@@ -144,8 +147,8 @@ public sealed class FpsMonitorService : IDisposable
             return (null, null, null, 0);
         }
 
+        long maxStaleQpc = (long)(MaxStaleSeconds * freq);
         long windowQpc = (long)(SampleWindowSeconds * freq);
-        long minTimestamp = nowQpc - windowQpc;
         long oldestReadableSeq = Math.Max(0, latestSeq - RingCapacity);
 
         int deltaCount = 0;
@@ -153,6 +156,7 @@ public sealed class FpsMonitorService : IDisposable
         long newerTs = 0;
         long newestValidTs = 0;
         long oldestValidTs = 0;
+        long minTimestamp = 0;
 
         for (long seq = latestSeq - 1; seq >= oldestReadableSeq && deltaCount < MaxDeltaSamples; seq--)
         {
@@ -161,15 +165,22 @@ public sealed class FpsMonitorService : IDisposable
             {
                 continue;
             }
+            if (newestValidTs == 0)
+            {
+                // ETW flushes buffers periodically (1s FlushTimer), so check staleness relative to nowQpc
+                // and anchor the 1.15s averaging window to the newest captured frame timestamp.
+                if ((nowQpc - ts) > maxStaleQpc)
+                {
+                    return (null, null, null, 0);
+                }
+                newestValidTs = ts;
+                minTimestamp = newestValidTs - windowQpc;
+            }
             if (ts < minTimestamp)
             {
                 break;
             }
 
-            if (newestValidTs == 0)
-            {
-                newestValidTs = ts;
-            }
             oldestValidTs = ts;
             validPresents++;
 
@@ -190,10 +201,6 @@ public sealed class FpsMonitorService : IDisposable
         }
 
         double spanSec = Math.Max(MinWindowSeconds, (newestValidTs - oldestValidTs) / (double)freq);
-        if ((nowQpc - newestValidTs) > freq * 1.1)
-        {
-            return (null, null, null, 0);
-        }
 
         double sumMs = 0;
         for (int i = 0; i < deltaCount; i++)
@@ -255,17 +262,32 @@ public sealed class FpsMonitorService : IDisposable
 
             Volatile.Write(ref _permissionDenied, false);
             _sessionHandle = sessionHandle;
+            _fileTimeThreshold = DateTime.UtcNow.ToFileTimeUtc() - (long)TimeSpan.FromDays(365).TotalSeconds * 10_000_000L;
 
             // Enable DXGI and D3D9 Present providers at informational level (low volume, present-only).
             Guid dxgi = DxgiProviderGuid;
             Guid d3d9 = D3D9ProviderGuid;
-            EnableTraceEx2(_sessionHandle, ref dxgi, EventControlCodeEnableProvider, TraceLevelInformation, ulong.MaxValue, 0, 0, nint.Zero);
-            EnableTraceEx2(_sessionHandle, ref d3d9, EventControlCodeEnableProvider, TraceLevelInformation, ulong.MaxValue, 0, 0, nint.Zero);
+            uint dxgiEn = EnableTraceEx2(_sessionHandle, ref dxgi, EventControlCodeEnableProvider, TraceLevelInformation, ulong.MaxValue, 0, 0, nint.Zero);
+            uint d3d9En = EnableTraceEx2(_sessionHandle, ref d3d9, EventControlCodeEnableProvider, TraceLevelInformation, ulong.MaxValue, 0, 0, nint.Zero);
+            if (dxgiEn == ErrorAccessDenied && d3d9En == ErrorAccessDenied)
+            {
+                Volatile.Write(ref _permissionDenied, true);
+                if (!_loggedPermissionHint)
+                {
+                    _loggedPermissionHint = true;
+                    AppLog.Write("FPS ETW", "Access denied enabling DXGI/D3D9 trace providers.");
+                }
+                StopSessionHandleOnly(_sessionHandle);
+                _sessionHandle = 0;
+                return;
+            }
 
             var logFile = new EVENT_TRACE_LOGFILEW
             {
                 LoggerName = SessionName,
-                ProcessTraceMode = ProcessTraceModeRealTime | ProcessTraceModeEventRecord,
+                // Request raw QPC timestamps matching Wnode.ClientContext = 1 (Stopwatch.GetTimestamp units)
+                // so ProcessTrace does not convert EVENT_HEADER.TimeStamp to UTC FILETIME.
+                ProcessTraceMode = ProcessTraceModeRealTime | ProcessTraceModeEventRecord | ProcessTraceModeRawTimestamp,
                 EventRecordCallback = Marshal.GetFunctionPointerForDelegate(_eventCallback)
             };
 
@@ -347,7 +369,7 @@ public sealed class FpsMonitorService : IDisposable
 
         uint targetPid = Volatile.Read(ref _targetPid);
         long ts = header->TimeStamp;
-        if (ts <= 0)
+        if (ts <= 0 || (_fileTimeThreshold > 0 && ts >= _fileTimeThreshold))
         {
             ts = Stopwatch.GetTimestamp();
         }

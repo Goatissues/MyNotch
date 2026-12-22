@@ -1011,7 +1011,7 @@ Build a lightweight, native-feeling Windows top-edge Notch / Floating Island uti
   * Added `+120ms` perceptual lead and sequential 1-by-1 line stepping in `DrawInlineLyricsBlock` so fast songs never skip rapid lyric lines (while still snapping on manual seek), paired with `13px` cubic glide, opacity cross-fade, completely borderless/boxless floating lyrics directly on the notch surface, a diffused elliptical radial aura behind the active line, a visible dual-layer soothing glow (`10.5f` wide bloom + `3.2f` tight backlight), and smart auto-fit scaling (`16f` → `12.6f`) + balanced 2-line word-wrap so full lyrics never truncate with `...`, dimension-responsive scaling across any Expanded/Collapsed width & height (smoothly scaling typography, vertical spacing, aura, and Bluetooth HUD proportions from `340×140` up to `760×360`), smooth 60fps lyric sync, and lag-free Settings window opening.
 
   * Added `LyricsFontFamily` setting (`Default`, `Segoe UI Variable`, `Georgia`, `Palatino Linotype`, `Bahnschrift`, `Trebuchet MS`, `Cascadia Mono`, `Segoe Script`) driving dedicated `_lyricActiveFont` (`14.5f`) and `_lyricSubFont` (`11.2f`).
-
+s
   * Replaced the streaky `38×7` horizontal blur crop in `GetOrBuildAlbumArtBackdrop` with an Apple Music–style full-artwork isotropic mirrored Gaussian mesh (`42×42`, `CreateDeepVibrancyMatrix(1.68f, 0.78f)`) + soft cinema vignette scrim and slow breathing drift, enabled across translucent Glass/Acrylic as well.
 
 * **Candy Glass Shader, On-Your-Calls Pill, ColorZilla Eyedropper, Performance Default & Zero-Lag Polish (`Rendering/NotchRenderer.cs`, `Services/QuickControlsService.cs`, `Services/GlobalHotkeyService.cs`, `Services/CallsPrivacyService.cs`, `Services/LauncherCaptureService.cs`, `Windowing/NotchWindow.cs`):**
@@ -1319,3 +1319,6 @@ etsh advfirewall firewall add rule name="MyNotch Wi-Fi" dir=in action=allow prof
 ## Release v1.2.0 (2026-12-22)
 - Bumped version to `1.2.0` in `MyNotch.csproj` and added GitHub Releases download links in `README.md`.
 - Final verified single-file ReadyToRun + Obfuscar build published with SHA-256 verification and `MyNotch.zip` package.
+
+## Release v1.2.1 (2026-12-22) - Live ETW FPS / Frametime Fix
+- **Root Cause Fix (FpsMonitorService.cs):** Added `PROCESS_TRACE_MODE_RAW_TIMESTAMP` (`0x00001000`) to `OpenTraceW` so Windows `ProcessTrace` keeps raw QPC `EVENT_HEADER.TimeStamp` values matching `Stopwatch.GetTimestamp()` instead of converting to UTC `FILETIME` (which previously caused `AnalyzeRing` to reject live DXGI `Present` events from Roblox and other games). Anchored the `1.15s` averaging window to the newest captured frame with `2.40s` stale timeout and FileTime guard so the 1s ETW buffer flush cycle never drops FPS readings to `--`.
