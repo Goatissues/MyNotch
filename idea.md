@@ -1325,3 +1325,6 @@ etsh advfirewall firewall add rule name="MyNotch Wi-Fi" dir=in action=allow prof
 
 ## Update v1.2.1 (2026-12-22) - Synced Game Bar Notifications & Reminders
 - **Game Bar Alert Drawer (NotchWindow.cs, NotchRenderer.cs):** Added `IsGameBarAlertActive` and `DrawGameStripNotificationRow(...)` so mirrored Windows notifications, OTP verification badges (auto-copied), and due reminders render seamlessly inside a smooth 27px -> 54px expansion beneath the live telemetry strip—synced across all 10 surface themes (GetOrBuildGameStripShell), `Custom` themes, and `NumbersOnly` (with a fade-in dark readable backing during active alerts). Preserves `WS_EX_TRANSPARENT` click-through, disabled `CompositionGlassHost`, and zero DXGI/DComp overhead so fullscreen games never lose focus or frames.
+
+## Update v1.2.1 (2026-12-22) - Neon-Approved Game Bar Toast Card Redesign
+- **Clean Dynamic Island Toast Replacement (NotchWindow.cs, NotchRenderer.cs):** Replaced the cramped 54px two-row divider layout with Neon's clean single-purpose 344x60 Island / 348x62 Notch (360x60 / 364x62 OTP) toast card featuring smooth telemetry crossfade, concentric 34x34 squircle app icon (9px radius), 2-line typographic hierarchy (Title · App + Body + borderless right-aligned FPS), hero OTP pill, amber Reminder squircle, and a sleek matte obsidian glass capsule for `NumbersOnly` mode.

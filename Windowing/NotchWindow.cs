@@ -333,7 +333,11 @@ public sealed class NotchWindow : IDisposable
 
     private float TargetFilletRadius =>
         EffectiveMode == IslandMode.Notch
-            ? (IsGameStripActive ? MathF.Min(6f, _config.EffectiveFilletRadius) : _config.EffectiveFilletRadius)
+            ? (IsGameBarAlertActive
+                ? MathF.Min(10f, MathF.Max(8f, _config.EffectiveFilletRadius))
+                : IsGameStripActive
+                    ? MathF.Min(6f, _config.EffectiveFilletRadius)
+                    : _config.EffectiveFilletRadius)
             : 0f;
 
     public NotchWindow(NotchConfig config)
@@ -2107,7 +2111,10 @@ public sealed class NotchWindow : IDisposable
         float hwndSafeW = MathF.Max(220f, _config.MaxLogicalWidth - (_config.EffectiveFilletRadius * 2f + 16f));
         if (IsGameBarAlertActive)
         {
-            desired = MathF.Max(desired, 360f);
+            float baseAlertW = EffectiveMode == IslandMode.Notch
+                ? (IsOtpBannerActive ? 364f : 348f)
+                : (IsOtpBannerActive ? 360f : 344f);
+            return MathF.Min(baseAlertW, hwndSafeW);
         }
         return MathF.Min(desired, hwndSafeW);
     }
@@ -2125,7 +2132,7 @@ public sealed class NotchWindow : IDisposable
     private float GetTargetCollapsedHeight() => IsAlertBannerActive
         ? (IsOtpBannerActive ? 86f : 82f)
         : IsGameStripActive
-            ? (IsGameBarAlertActive ? 54f : 27f)
+            ? (IsGameBarAlertActive ? (EffectiveMode == IslandMode.Notch ? 62f : 60f) : 27f)
             : IsHudPopupActive
                 ? MathF.Max(_config.EffectiveCollapsedHeight, 33f)
                 : IsTopEdgeHandleActive
@@ -2136,8 +2143,8 @@ public sealed class NotchWindow : IDisposable
         ? MathF.Min(24f, _config.EffectiveExpandedRadius)
         : IsGameStripActive
             ? (EffectiveMode == IslandMode.Notch
-                ? (IsGameBarAlertActive ? 15f : 11f)
-                : (IsGameBarAlertActive ? 16.5f : 13.5f))
+                ? (IsGameBarAlertActive ? 18f : 11f)
+                : (IsGameBarAlertActive ? 20f : 13.5f))
             : IsHudPopupActive
                 ? MathF.Max(_config.EffectiveCollapsedRadius, 16.5f)
                 : IsTopEdgeHandleActive
