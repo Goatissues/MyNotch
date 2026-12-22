@@ -128,6 +128,10 @@ public sealed class NotchWindow : IDisposable
     private int _winY;
     private int _winW;
     private int _winH;
+    private int _cachedMonitorW = 1920;
+    private int _cachedMonitorH = 1080;
+    private const double TodoDoneAnimSeconds = 0.62;
+    private readonly List<(ReminderItem Item, long StartTicks)> _completingReminders = new();
     private float _currentW;
     private float _currentH;
     private float _currentR;
@@ -964,6 +968,8 @@ public sealed class NotchWindow : IDisposable
     private void RepositionAndResize()
     {
         DisplayMonitorInfo targetMonitor = MonitorService.GetTargetMonitor(_config.MonitorDeviceName);
+        _cachedMonitorW = Math.Max(340, targetMonitor.Width);
+        _cachedMonitorH = Math.Max(200, targetMonitor.Height);
         _dpiScale = targetMonitor.DpiScale > 0f ? targetMonitor.DpiScale : GetWindowDpiScale(_hwnd);
         var (winX, winY, winW, winH, monLabel) = ComputeWindowBounds(_config, _dpiScale);
 
@@ -1816,7 +1822,10 @@ public sealed class NotchWindow : IDisposable
 
             case NotchControlId.CompleteReminder:
                 if (dynHit?.ReminderId is Guid compId && compId != Guid.Empty)
+                {
+                    StartTodoCompletionAnimation(compId);
                     ReminderCompleteRequested?.Invoke(compId);
+                }
                 break;
 
             case NotchControlId.SnoozeReminder:
@@ -2153,8 +2162,7 @@ public sealed class NotchWindow : IDisposable
 
     private float GetTargetExpandedWidth()
     {
-        DisplayMonitorInfo monitor = MonitorService.GetTargetMonitor(_config.MonitorDeviceName);
-        float monitorSafeW = MathF.Max(340f, (monitor.Width / MathF.Max(1f, _dpiScale)) - _config.WindowSafeMarginX);
+        float monitorSafeW = MathF.Max(340f, (_cachedMonitorW / MathF.Max(1f, _dpiScale)) - _config.WindowSafeMarginX);
         float hwndSafeW = MathF.Max(300f, _config.MaxLogicalWidth - (_config.EffectiveFilletRadius * 2f + 16f));
         float tabMinW = _activeTab == NotchTab.Music
             ? _config.EffectiveExpandedWidth
@@ -2164,8 +2172,7 @@ public sealed class NotchWindow : IDisposable
 
     private float GetTargetExpandedHeight()
     {
-        DisplayMonitorInfo monitor = MonitorService.GetTargetMonitor(_config.MonitorDeviceName);
-        float monitorSafeH = MathF.Max(140f, (monitor.Height / MathF.Max(1f, _dpiScale)) - TargetTopMargin - 40f);
+        float monitorSafeH = MathF.Max(140f, (_cachedMonitorH / MathF.Max(1f, _dpiScale)) - TargetTopMargin - 40f);
         float hwndSafeH = MathF.Max(120f, _config.MaxLogicalHeight - TargetTopMargin - 16f);
         float hScale = _config.EffectiveExpandedHeight / 152f;
         float lyricsExtra = (_activeTab == NotchTab.Music && _isExpanded && _showLyrics && _config.EnableSyncedLyrics && _mediaState.HasSession) ? 68f : 0f;
@@ -2271,9 +2278,32 @@ public sealed class NotchWindow : IDisposable
 
         UpdateProgressTimerState();
         SyncCaptureAffinity();
-        SyncOpticalBackdropState(forceCapture: _isExpanded);
+        SyncOpticalBackdropState(forceCapture: _isExpanded, deferCapture: _isExpanded);
         ExpandedStateChanged?.Invoke();
 
+        EnsureAnimationTicking();
+    }
+
+    private void StartTodoCompletionAnimation(Guid reminderId)
+    {
+        for (int i = 0; i < _completingReminders.Count; i++)
+        {
+            if (_completingReminders[i].Item.Id == reminderId)
+            {
+                return;
+            }
+        }
+
+        ReminderItem? target = _notificationsState.DueReminderBanner is { Id: var bId } banner && bId == reminderId
+            ? banner
+            : _notificationsState.Reminders.FirstOrDefault(r => r.Id == reminderId && !r.IsDone);
+        if (target is null)
+        {
+            return;
+        }
+
+        _completingReminders.Add((target, Stopwatch.GetTimestamp()));
+        BumpTransientAnimation(TodoDoneAnimSeconds + 0.08);
         EnsureAnimationTicking();
     }
 
@@ -2430,7 +2460,7 @@ public sealed class NotchWindow : IDisposable
         // - Collapsing: crisp critically damped tuck-away with zero wobble
         float smoothing = Math.Clamp(_config.Smoothing, 0.05f, 0.9f);
         float stiffness = 152f + smoothing * 125f;
-        bool opening = _isExpanded || IsHudPopupActive || IsAlertBannerActive;
+        bool opening = _isExpanded || IsHudPopupActive || IsAlertBannerActive || IsGameBarAlertActive;
         bool morphingOutFromHandle = !IsTopEdgeHandleActive && _currentH < (_config.EffectiveCollapsedHeight - 1f);
         float geomDampingRatio = opening ? 0.86f : (morphingOutFromHandle ? 0.90f : 0.94f);
         float geomDamping = 2f * geomDampingRatio * MathF.Sqrt(stiffness);
@@ -2467,6 +2497,14 @@ public sealed class NotchWindow : IDisposable
             _tabTransitionActive = false;
         }
 
+        for (int i = _completingReminders.Count - 1; i >= 0; i--)
+        {
+            if ((now - _completingReminders[i].StartTicks) / (double)Stopwatch.Frequency >= TodoDoneAnimSeconds)
+            {
+                _completingReminders.RemoveAt(i);
+            }
+        }
+
         bool settled =
             IsSpringSettled(_currentW, _velW, targetW, 0.25f, 0.5f) &&
             IsSpringSettled(_currentH, _velH, targetH, 0.25f, 0.5f) &&
@@ -2475,7 +2513,7 @@ public sealed class NotchWindow : IDisposable
             IsSpringSettled(_currentFilletRadius, _velFilletRadius, targetFillet, 0.25f, 0.5f) &&
             IsSpringSettled(_currentExpandProgress, _velExpandProgress, targetExpandProgress, 0.004f, 0.02f);
 
-        if (settled && !_tabTransitionActive)
+        if (settled)
         {
             _currentW = targetW;
             _currentH = targetH;
@@ -2484,9 +2522,12 @@ public sealed class NotchWindow : IDisposable
             _currentFilletRadius = targetFillet;
             _currentExpandProgress = targetExpandProgress;
             ResetSpringVelocities();
-            _isAnimating = false;
-            SetAnimationGcLatency(false);
-            CompositionTarget.Rendering -= OnCompositionRendering;
+            if (!_tabTransitionActive && _completingReminders.Count == 0)
+            {
+                _isAnimating = false;
+                SetAnimationGcLatency(false);
+                CompositionTarget.Rendering -= OnCompositionRendering;
+            }
         }
 
         // Never block spring animation frames with synchronous DXGI desktop capture;
@@ -2599,7 +2640,8 @@ public sealed class NotchWindow : IDisposable
             TabTransitionProgress: tabProgress,
             IsCollapsing: !_isExpanded,
             IsHoveringRecordStop: _isHoveringCollapsedStopRecord,
-            RecordPulsePhase: (Environment.TickCount64 % 1200L) / 1200f);
+            RecordPulsePhase: (Environment.TickCount64 % 1200L) / 1200f,
+            CompletingReminders: BuildCompletingRemindersSnapshot());
 
         _hitLayout = _renderer.Render(frame);
         UpdateInputRegion(clampedProgress, handleProgress);
@@ -3076,6 +3118,27 @@ public sealed class NotchWindow : IDisposable
         }
     }
 
+    private IReadOnlyList<CompletingReminder>? BuildCompletingRemindersSnapshot()
+    {
+        if (_completingReminders.Count == 0)
+        {
+            return null;
+        }
+
+        long now = Stopwatch.GetTimestamp();
+        var list = new List<CompletingReminder>(_completingReminders.Count);
+        for (int i = 0; i < _completingReminders.Count; i++)
+        {
+            var (item, startTicks) = _completingReminders[i];
+            float p = Math.Clamp((float)((now - startTicks) / (double)Stopwatch.Frequency / TodoDoneAnimSeconds), 0f, 1f);
+            if (p < 1f)
+            {
+                list.Add(new CompletingReminder(item, p));
+            }
+        }
+        return list.Count > 0 ? list : null;
+    }
+
     private void ApplyDpiChange(nuint wParam, nint lParam)
     {
         uint newDpi = (uint)((wParam.ToUInt64() >> 16) & 0xFFFF);
@@ -3086,6 +3149,9 @@ public sealed class NotchWindow : IDisposable
         }
 
         MonitorService.InvalidateCache();
+        DisplayMonitorInfo mon = MonitorService.GetTargetMonitor(_config.MonitorDeviceName);
+        _cachedMonitorW = Math.Max(340, mon.Width);
+        _cachedMonitorH = Math.Max(200, mon.Height);
 
         var (winX, winY, winW, winH, monLabel) = ComputeWindowBounds(_config, _dpiScale);
         _monitorLabel = monLabel;

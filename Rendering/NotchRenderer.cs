@@ -843,7 +843,9 @@ public sealed partial class NotchRenderer : IDisposable
         DrawSurfaceOverlays(canvas, rect, frame);
         DrawAmbientThemeEffects(canvas, rect, frame);
 
-        bool applyGlassTextShadow = useLiveGlass && !isLight;
+        bool isSettledAnim = frame.ExpandProgress <= 0.03f || frame.ExpandProgress >= 0.96f;
+        bool isTabSettled = frame.TabTransitionProgress >= 0.99f;
+        bool applyGlassTextShadow = useLiveGlass && !isLight && isSettledAnim && isTabSettled;
         if (applyGlassTextShadow)
         {
             _textPaint.ImageFilter = _glassTextShadow;
@@ -2611,35 +2613,39 @@ public sealed partial class NotchRenderer : IDisposable
         float p = frame.ExpandProgress;
         MediaState media = frame.Media;
 
-        if (p < 0.52f)
+        if (p < 0.46f)
         {
-            float compactAlpha = 1f - Math.Clamp((p - 0.10f) / 0.36f, 0f, 1f);
-            if (frame.HudPopup.IsActive)
+            float fadeT = Math.Clamp((p - 0.08f) / 0.34f, 0f, 1f);
+            float compactAlpha = 1f - fadeT * fadeT * (3f - 2f * fadeT);
+            if (compactAlpha > 0.02f)
             {
-                DrawHudPopupPill(canvas, rect, frame, compactAlpha);
-            }
-            else
-            {
-                DrawCollapsedPill(canvas, rect, frame, media, compactAlpha);
+                if (frame.HudPopup.IsActive)
+                {
+                    DrawHudPopupPill(canvas, rect, frame, compactAlpha);
+                }
+                else
+                {
+                    DrawCollapsedPill(canvas, rect, frame, media, compactAlpha);
+                }
             }
         }
 
-        float contentFloor = frame.IsCollapsing ? 0.50f : 0.30f;
+        float contentFloor = frame.IsCollapsing ? 0.44f : 0.22f;
         if (p > contentFloor)
         {
-            // Expand: content fades 0.30 -> 1.0 progress. Collapse: content fades 1.0 -> 0.50 so it is gone before the shell narrows.
-            float expandedAlpha = frame.IsCollapsing
-                ? Math.Clamp((p - 0.50f) / 0.50f, 0f, 1f)
-                : Math.Clamp((p - 0.30f) / 0.70f, 0f, 1f);
+            // Smooth continuous crossfade + 0.95 -> 1.00 cubic ease-out bloom with zero dead gap frames.
+            float rawAlpha = frame.IsCollapsing
+                ? Math.Clamp((p - 0.44f) / 0.56f, 0f, 1f)
+                : Math.Clamp((p - 0.22f) / 0.78f, 0f, 1f);
+            float expandedAlpha = rawAlpha * rawAlpha * (3f - 2f * rawAlpha);
             bool isInteractive = p > 0.72f;
 
             // Clip to the current animated shell before the bloom transform so the clip edge stays on the pill border.
             canvas.Save();
             canvas.ClipPath(_pillPath, SKClipOperation.Intersect, antialias: true);
 
-            // Scale-bloom 0.93 -> 1.00 coupled to the shell's spring progress so controls grow with the pill instead of popping in raw.
-            float bloomT = Math.Clamp((p - 0.25f) / 0.75f, 0f, 1f);
-            float bloom = 0.93f + 0.07f * (1f - (1f - bloomT) * (1f - bloomT) * (1f - bloomT));
+            float bloomT = Math.Clamp((p - 0.22f) / 0.78f, 0f, 1f);
+            float bloom = 0.95f + 0.05f * (1f - (1f - bloomT) * (1f - bloomT) * (1f - bloomT));
             canvas.Save();
             canvas.Translate(rect.MidX, rect.MidY);
             canvas.Scale(bloom, bloom);
@@ -3745,12 +3751,13 @@ public sealed partial class NotchRenderer : IDisposable
 
             case WidgetKind.Todo:
             {
-                IReadOnlyList<ReminderItem> reminders = frame.Notifications.Reminders.Where(r => !r.IsDone).Take(2).ToArray();
+                var todoRows = BuildTodoDisplayRows(frame.Notifications.Reminders, frame.CompletingReminders, 2);
+                int activeCount = frame.Notifications.Reminders.Count(r => !r.IsDone);
                 _textPaint.Color = frame.TextColor.WithAlpha(textAlpha);
                 canvas.DrawText("To do", card.Left + leftPad, card.Top + 21f, SKTextAlign.Left, _widgetTitleFont, _textPaint);
                 float titleW = _widgetTitleFont.MeasureText("To do");
                 _textPaint.Color = frame.TextColor.WithAlpha(mutedAlpha);
-                canvas.DrawText(reminders.Count.ToString(), card.Left + leftPad + 7f + titleW, card.Top + 21f, SKTextAlign.Left, _smallMediumFont, _textPaint);
+                canvas.DrawText(activeCount.ToString(), card.Left + leftPad + 7f + titleW, card.Top + 21f, SKTextAlign.Left, _smallMediumFont, _textPaint);
 
                 var addBtn = new SKRect(card.Right - 28f, card.Top + 8f, card.Right - 10f, card.Top + 26f);
                 dynamicHits.Add(new NotchDynamicHit(addBtn, NotchControlId.QuickRemind15m));
@@ -3758,25 +3765,44 @@ public sealed partial class NotchRenderer : IDisposable
                 _textPaint.Color = frame.TextColor.WithAlpha(textAlpha);
                 canvas.DrawText("+", addBtn.MidX, addBtn.MidY + 3.8f, SKTextAlign.Center, _smallMediumFont, _textPaint);
 
-                if (reminders.Count == 0)
+                if (todoRows.Count == 0)
                 {
                     _textPaint.Color = frame.TextColor.WithAlpha(mutedAlpha);
                     DrawTextWithFallback(canvas, FitTextWithEllipsis("Click + for 15m reminder", _widgetSubFont, card.Width - bottomLeftPad - 12f), card.Left + bottomLeftPad, card.Bottom - 14f, SKTextAlign.Left, _widgetSubFont, _textPaint);
                 }
                 else
                 {
-                    for (int rIdx = 0; rIdx < reminders.Count; rIdx++)
+                    for (int rIdx = 0; rIdx < todoRows.Count; rIdx++)
                     {
-                        ReminderItem rem = reminders[rIdx];
+                        var (rem, compProg) = todoRows[rIdx];
                         float rowY = card.Top + 37f + rIdx * 19f;
                         float rowPadL = rIdx == 1 ? bottomLeftPad : 14f;
-                        var rowHit = new SKRect(card.Left + rowPadL - 4f, rowY - 9f, card.Right - 10f, rowY + 9f);
-                        dynamicHits.Add(new NotchDynamicHit(rowHit, NotchControlId.CompleteReminder, ReminderId: rem.Id));
-                        _strokePaint.Color = frame.TextColor.WithAlpha(mutedAlpha);
-                        _strokePaint.StrokeWidth = 1.4f;
-                        canvas.DrawCircle(card.Left + rowPadL + 5f, rowY - 1f, 5f, _strokePaint);
-                        _textPaint.Color = frame.TextColor.WithAlpha(textAlpha);
-                        DrawTextWithFallback(canvas, FitTextWithEllipsis(rem.Title, _widgetSubFont, card.Width - rowPadL - 24f), card.Left + rowPadL + 15f, rowY + 3f, SKTextAlign.Left, _widgetSubFont, _textPaint);
+                        bool isCompleting = compProg >= 0f;
+                        float slideY = isCompleting ? -4f * EaseOutCubic(Math.Clamp((compProg - 0.64f) / 0.36f, 0f, 1f)) : 0f;
+                        float fadeRow = isCompleting ? 1f - Math.Clamp((compProg - 0.64f) / 0.36f, 0f, 1f) : 1f;
+                        float rowAlpha = alphaFactor * fadeRow;
+                        if (rowAlpha <= 0.02f) continue;
+
+                        if (!isCompleting)
+                        {
+                            var rowHit = new SKRect(card.Left + rowPadL - 4f, rowY - 9f, card.Right - 10f, rowY + 9f);
+                            dynamicHits.Add(new NotchDynamicHit(rowHit, NotchControlId.CompleteReminder, ReminderId: rem.Id));
+                        }
+
+                        float cy = rowY - 1f + slideY;
+                        float cx = card.Left + rowPadL + 5f;
+                        DrawTodoCheckCircleAndEffects(canvas, cx, cy, 5f, compProg, frame.AccentColor, frame.TextColor, rowAlpha);
+                        DrawTodoStrikethroughTitle(
+                            canvas,
+                            rem.Title,
+                            _widgetSubFont,
+                            card.Left + rowPadL + 15f,
+                            rowY + 3f + slideY,
+                            cy,
+                            card.Width - rowPadL - 24f,
+                            frame.TextColor,
+                            compProg,
+                            rowAlpha);
                     }
                 }
                 break;
@@ -4082,26 +4108,35 @@ public sealed partial class NotchRenderer : IDisposable
         }
         DrawTextWithFallback(canvas, FitTextWithEllipsis(clockFoot, _smallFont, clockCard.Width - 18f), clockCard.Left + 10f, clockCard.Bottom - 7f, SKTextAlign.Left, _smallFont, _textPaint);
 
-        IReadOnlyList<ReminderItem> reminders = frame.Notifications.Reminders.Where(item => !item.IsDone).Take(1).ToArray();
+        var todoRows = BuildTodoDisplayRows(frame.Notifications.Reminders, frame.CompletingReminders, 1);
+        int activeTodoCount = frame.Notifications.Reminders.Count(item => !item.IsDone);
         _textPaint.Color = frame.TextColor.WithAlpha(textAlpha);
         canvas.DrawText("To do", todoCard.Left + 10f, todoCard.Top + 17f, SKTextAlign.Left, _smallMediumFont, _textPaint);
         _textPaint.Color = frame.TextColor.WithAlpha(mutedAlpha);
-        canvas.DrawText(reminders.Count > 0 ? "1" : "0", todoCard.Right - 10f, todoCard.Top + 17f, SKTextAlign.Right, _smallFont, _textPaint);
+        canvas.DrawText(activeTodoCount > 0 ? activeTodoCount.ToString() : "0", todoCard.Right - 10f, todoCard.Top + 17f, SKTextAlign.Right, _smallFont, _textPaint);
         float todoTextWidth = todoCard.Width - 20f;
-        if (reminders.Count == 0)
+        if (todoRows.Count == 0)
         {
             canvas.DrawText("No reminders yet", todoCard.Left + 10f, todoCard.Bottom - 8f, SKTextAlign.Left, _smallFont, _textPaint);
         }
         else
         {
-            ReminderItem reminder = reminders[0];
-            var reminderHit = new SKRect(todoCard.Left + 6f, todoCard.Top + 20f, todoCard.Right - 6f, todoCard.Bottom - 2f);
-            dynamicHits.Add(new NotchDynamicHit(reminderHit, NotchControlId.CompleteReminder, ReminderId: reminder.Id));
-            _strokePaint.Color = frame.TextColor.WithAlpha(mutedAlpha);
-            _strokePaint.StrokeWidth = 1.2f;
-            canvas.DrawCircle(todoCard.Left + 14f, todoCard.Bottom - 11.5f, 3.5f, _strokePaint);
-            _textPaint.Color = frame.TextColor.WithAlpha(textAlpha);
-            DrawTextWithFallback(canvas, FitTextWithEllipsis(reminder.Title, _smallFont, todoTextWidth - 16f), todoCard.Left + 23f, todoCard.Bottom - 8f, SKTextAlign.Left, _smallFont, _textPaint);
+            var (reminder, compProg) = todoRows[0];
+            bool isCompleting = compProg >= 0f;
+            float slideY = isCompleting ? -3.5f * EaseOutCubic(Math.Clamp((compProg - 0.64f) / 0.36f, 0f, 1f)) : 0f;
+            float fadeRow = isCompleting ? 1f - Math.Clamp((compProg - 0.64f) / 0.36f, 0f, 1f) : 1f;
+            float rowAlpha = alphaFactor * fadeRow;
+            if (!isCompleting)
+            {
+                var reminderHit = new SKRect(todoCard.Left + 6f, todoCard.Top + 20f, todoCard.Right - 6f, todoCard.Bottom - 2f);
+                dynamicHits.Add(new NotchDynamicHit(reminderHit, NotchControlId.CompleteReminder, ReminderId: reminder.Id));
+            }
+            if (rowAlpha > 0.02f)
+            {
+                float cy = todoCard.Bottom - 11.5f + slideY;
+                DrawTodoCheckCircleAndEffects(canvas, todoCard.Left + 14f, cy, 3.8f, compProg, frame.AccentColor, frame.TextColor, rowAlpha);
+                DrawTodoStrikethroughTitle(canvas, reminder.Title, _smallFont, todoCard.Left + 23f, todoCard.Bottom - 8f + slideY, cy, todoTextWidth - 16f, frame.TextColor, compProg, rowAlpha);
+            }
         }
 
         DrawWeatherPanel(canvas, weatherCard, frame.Status, frame.TextColor, alphaFactor, compact: true, isLight: isLight, hovered: false);
@@ -4978,7 +5013,8 @@ public sealed partial class NotchRenderer : IDisposable
         var dynamicHits = new List<NotchDynamicHit>(16);
 
         // Spacious 2-card notification + reminder list (scrollable via wheel)
-        int totalItems = feed.Notifications.Count + feed.Reminders.Count;
+        var displayReminders = BuildTodoDisplayRows(feed.Reminders, frame.CompletingReminders, 32);
+        int totalItems = feed.Notifications.Count + displayReminders.Count;
         bool compact = body.Height < 140f;
         int maxVisible = compact ? 2 : 3;
         int maxScroll = Math.Max(0, totalItems - maxVisible);
@@ -5081,42 +5117,84 @@ public sealed partial class NotchRenderer : IDisposable
             }
             else
             {
-                ReminderItem r = feed.Reminders[flatIdx - feed.Notifications.Count];
+                var (r, compProg) = displayReminders[flatIdx - feed.Notifications.Count];
+                bool isCompleting = compProg >= 0f;
+                float slideY = isCompleting ? -5f * EaseOutCubic(Math.Clamp((compProg - 0.64f) / 0.36f, 0f, 1f)) : 0f;
+                float fadeCard = isCompleting ? 1f - Math.Clamp((compProg - 0.64f) / 0.36f, 0f, 1f) : 1f;
+                float cardAlpha = alphaFactor * fadeCard;
+                if (cardAlpha <= 0.02f) continue;
+
+                var cardRow = MathF.Abs(slideY) > 0.05f ? new SKRect(row.Left, row.Top + slideY, row.Right, row.Bottom + slideY) : row;
+                var cardIco = MathF.Abs(slideY) > 0.05f ? new SKRect(icoRect.Left, icoRect.Top + slideY, icoRect.Right, icoRect.Bottom + slideY) : icoRect;
+
                 bool due = r.IsTriggered || r.DueAt <= DateTimeOffset.Now;
-                bool remHovered = frame.HoveredReminderId == r.Id &&
+                bool remHovered = !isCompleting && frame.HoveredReminderId == r.Id &&
                     frame.HoveredControl is NotchControlId.CompleteReminder or NotchControlId.SnoozeReminder;
 
-                DrawGlassCard(canvas, row, compact ? 9f : 11.5f, isLight, alphaFactor * (remHovered ? 1.18f : 1f));
+                DrawGlassCard(canvas, cardRow, compact ? 9f : 11.5f, isLight, cardAlpha * (remHovered ? 1.18f : 1f));
+                if (isCompleting)
+                {
+                    float shimmer = MathF.Sin(Math.Clamp(compProg / 0.65f, 0f, 1f) * MathF.PI);
+                    _dotPaint.Color = new SKColor(16, 185, 129, (byte)MathF.Round(42f * shimmer * cardAlpha));
+                    canvas.DrawRoundRect(cardRow, compact ? 9f : 11.5f, compact ? 9f : 11.5f, _dotPaint);
+                }
 
                 float doneSz = compact ? 18f : 22f;
-                var doneRect = new SKRect(row.Right - doneSz - 7f, row.MidY - doneSz / 2f, row.Right - 7f, row.MidY + doneSz / 2f);
-                bool hoverDone = frame.HoveredControl == NotchControlId.CompleteReminder && frame.HoveredReminderId == r.Id;
-                dynamicHits.Add(new NotchDynamicHit(doneRect, NotchControlId.CompleteReminder, ReminderId: r.Id));
+                var doneRect = new SKRect(cardRow.Right - doneSz - 7f, cardRow.MidY - doneSz / 2f, cardRow.Right - 7f, cardRow.MidY + doneSz / 2f);
+                bool hoverDone = !isCompleting && frame.HoveredControl == NotchControlId.CompleteReminder && frame.HoveredReminderId == r.Id;
+                if (!isCompleting)
+                {
+                    dynamicHits.Add(new NotchDynamicHit(doneRect, NotchControlId.CompleteReminder, ReminderId: r.Id));
+                }
 
                 float snoozeW = compact ? 30f : 38f;
-                var snoozeRect = new SKRect(doneRect.Left - snoozeW - 5f, row.MidY - doneSz / 2f, doneRect.Left - 5f, row.MidY + doneSz / 2f);
-                bool hoverSnooze = frame.HoveredControl == NotchControlId.SnoozeReminder && frame.HoveredReminderId == r.Id;
-                dynamicHits.Add(new NotchDynamicHit(snoozeRect, NotchControlId.SnoozeReminder, ReminderId: r.Id));
+                var snoozeRect = new SKRect(doneRect.Left - snoozeW - 5f, cardRow.MidY - doneSz / 2f, doneRect.Left - 5f, cardRow.MidY + doneSz / 2f);
+                bool hoverSnooze = !isCompleting && frame.HoveredControl == NotchControlId.SnoozeReminder && frame.HoveredReminderId == r.Id;
+                if (!isCompleting)
+                {
+                    dynamicHits.Add(new NotchDynamicHit(snoozeRect, NotchControlId.SnoozeReminder, ReminderId: r.Id));
+                    var rowBodyHit = new SKRect(cardRow.Left, cardRow.Top, snoozeRect.Left - 4f, cardRow.Bottom);
+                    dynamicHits.Add(new NotchDynamicHit(rowBodyHit, NotchControlId.CompleteReminder, ReminderId: r.Id));
+                }
 
-                var rowBodyHit = new SKRect(row.Left, row.Top, snoozeRect.Left - 4f, row.Bottom);
-                dynamicHits.Add(new NotchDynamicHit(rowBodyHit, NotchControlId.CompleteReminder, ReminderId: r.Id));
-
-                DrawNotificationAppBadge(canvas, icoRect, null, "Reminder", alphaFactor, overrideColor: new SKColor(217, 119, 6));
+                DrawNotificationAppBadge(canvas, cardIco, null, "Reminder", cardAlpha, overrideColor: isCompleting ? new SKColor(16, 185, 129) : new SKColor(217, 119, 6));
                 DrawNotificationRowText(
-                    canvas, row, icoRect.Right + (compact ? 8f : 12f),
+                    canvas, cardRow, cardIco.Right + (compact ? 8f : 12f),
                     r.Title,
-                    due ? "Reminder due now" : $"Reminder \u00B7 {r.DueAt.LocalDateTime:h:mm tt}",
-                    due ? "now" : FormatFutureReminderTime(r.DueAt),
-                    frame.TextColor, a, subA, compact,
+                    isCompleting ? "Completed" : (due ? "Reminder due now" : $"Reminder \u00B7 {r.DueAt.LocalDateTime:h:mm tt}"),
+                    isCompleting ? "done" : (due ? "now" : FormatFutureReminderTime(r.DueAt)),
+                    frame.TextColor, (byte)(a * fadeCard), (byte)(subA * fadeCard), compact,
                     customRightEdge: snoozeRect.Left - 8f);
 
-                DrawGlassChip(canvas, snoozeRect, doneSz / 2f, active: false, hovered: hoverSnooze, frame.AccentColor, frame.TextColor, isLight, alphaFactor);
-                _textPaint.Color = frame.TextColor.WithAlpha((byte)((hoverSnooze ? 250 : 195) * alphaFactor));
-                canvas.DrawText("+5m", snoozeRect.MidX, snoozeRect.MidY + 3.4f, SKTextAlign.Center, _smallFont, _textPaint);
+                if (isCompleting)
+                {
+                    float strikeT = EaseOutCubic(Math.Clamp((compProg - 0.14f) / 0.36f, 0f, 1f));
+                    if (strikeT > 0.01f)
+                    {
+                        float textX = cardIco.Right + (compact ? 8f : 12f);
+                        string timeLbl = "done";
+                        float timeW = _smallFont.MeasureText(timeLbl);
+                        float maxTitleW = MathF.Max(20f, snoozeRect.Left - 8f - timeW - 8f - textX);
+                        SKFont titleFont = compact ? _smallMediumFont : _notifTitleFont;
+                        float measuredW = MathF.Min(maxTitleW, titleFont.MeasureText(FitTextWithEllipsis(r.Title, titleFont, maxTitleW)));
+                        float strikeY = compact
+                            ? cardRow.Top + 9.2f
+                            : cardRow.Top + MathF.Max(21f, cardRow.Height * 0.42f) - 4.2f;
+                        _strokePaint.Color = new SKColor(16, 185, 129, (byte)MathF.Round(210f * cardAlpha));
+                        _strokePaint.StrokeWidth = 1.3f;
+                        canvas.DrawLine(textX, strikeY, textX + measuredW * strikeT, strikeY, _strokePaint);
+                    }
+                    DrawTodoCheckCircleAndEffects(canvas, doneRect.MidX, doneRect.MidY, doneSz * 0.5f, compProg, frame.AccentColor, frame.TextColor, cardAlpha);
+                }
+                else
+                {
+                    DrawGlassChip(canvas, snoozeRect, doneSz / 2f, active: false, hovered: hoverSnooze, frame.AccentColor, frame.TextColor, isLight, cardAlpha);
+                    _textPaint.Color = frame.TextColor.WithAlpha((byte)((hoverSnooze ? 250 : 195) * cardAlpha));
+                    canvas.DrawText("+5m", snoozeRect.MidX, snoozeRect.MidY + 3.4f, SKTextAlign.Center, _smallFont, _textPaint);
 
-                DrawGlassChip(canvas, doneRect, doneSz / 2f, active: due || hoverDone, hovered: hoverDone, new SKColor(16, 185, 129), frame.TextColor, isLight, alphaFactor);
-                _textPaint.Color = (due || hoverDone ? SKColors.White : frame.TextColor).WithAlpha((byte)(240 * alphaFactor));
-                canvas.DrawText("\u2713", doneRect.MidX, doneRect.MidY + 3.6f, SKTextAlign.Center, _smallMediumFont, _textPaint);
+                    DrawGlassChip(canvas, doneRect, doneSz / 2f, active: due || hoverDone, hovered: hoverDone, new SKColor(16, 185, 129), frame.TextColor, isLight, cardAlpha);
+                    DrawVectorCheckmark(canvas, doneRect.MidX, doneRect.MidY, doneSz * 0.34f, (due || hoverDone ? SKColors.White : frame.TextColor).WithAlpha((byte)(240 * cardAlpha)), 1.65f);
+                }
             }
         }
 
@@ -5199,6 +5277,168 @@ public sealed partial class NotchRenderer : IDisposable
             QuickRemind5mButton: q5, QuickRemind15mButton: q15, QuickRemind30mButton: q30,
             ClearAllButton: clearBtn,
             DynamicHits: dynamicHits);
+    }
+
+    private static float EaseOutCubic(float t)
+    {
+        float u = 1f - Math.Clamp(t, 0f, 1f);
+        return 1f - u * u * u;
+    }
+
+    private static List<(ReminderItem Item, float Progress)> BuildTodoDisplayRows(
+        IReadOnlyList<ReminderItem> activeReminders,
+        IReadOnlyList<CompletingReminder>? completing,
+        int maxRows)
+    {
+        var result = new List<(ReminderItem, float)>(maxRows);
+        var seen = new HashSet<Guid>();
+        if (completing is not null)
+        {
+            for (int i = 0; i < completing.Count && result.Count < maxRows; i++)
+            {
+                CompletingReminder c = completing[i];
+                if (c.Progress < 1f && seen.Add(c.Item.Id))
+                {
+                    result.Add((c.Item, c.Progress));
+                }
+            }
+        }
+        for (int i = 0; i < activeReminders.Count && result.Count < maxRows; i++)
+        {
+            ReminderItem r = activeReminders[i];
+            if (!r.IsDone && seen.Add(r.Id))
+            {
+                result.Add((r, -1f));
+            }
+        }
+        return result;
+    }
+
+    private void DrawTodoCheckCircleAndEffects(
+        SKCanvas canvas,
+        float cx,
+        float cy,
+        float radius,
+        float completionProgress,
+        SKColor accent,
+        SKColor textColor,
+        float alphaFactor)
+    {
+        if (completionProgress < 0f)
+        {
+            _strokePaint.Color = textColor.WithAlpha((byte)(150 * alphaFactor));
+            _strokePaint.StrokeWidth = 1.4f;
+            canvas.DrawCircle(cx, cy, radius, _strokePaint);
+            return;
+        }
+
+        var emerald = new SKColor(16, 185, 129);
+        float p = Math.Clamp(completionProgress, 0f, 1f);
+
+        // 1. Expanding concentric ripple + radial sparkle dots
+        float burstT = Math.Clamp(p / 0.45f, 0f, 1f);
+        if (burstT > 0.01f && burstT < 1f)
+        {
+            float ringR = radius * (1.0f + 1.25f * EaseOutCubic(burstT));
+            byte ringA = (byte)MathF.Round((1f - burstT) * 150f * alphaFactor);
+            _strokePaint.Color = emerald.WithAlpha(ringA);
+            _strokePaint.StrokeWidth = 1.2f * (1f - burstT * 0.5f);
+            canvas.DrawCircle(cx, cy, ringR, _strokePaint);
+
+            for (int i = 0; i < 5; i++)
+            {
+                float ang = i * (MathF.PI * 2f / 5f) - MathF.PI * 0.5f;
+                float dist = radius * (1.0f + 1.20f * EaseOutCubic(burstT));
+                float dotR = MathF.Max(0.55f, 1.3f * (1f - burstT * 0.65f));
+                SKColor sparkCol = (i % 2 == 0 ? emerald : accent).WithAlpha((byte)MathF.Round((1f - burstT) * 215f * alphaFactor));
+                _dotPaint.Color = sparkCol;
+                canvas.DrawCircle(cx + MathF.Cos(ang) * dist, cy + MathF.Sin(ang) * dist, dotR, _dotPaint);
+            }
+        }
+
+        // 2. Micro-spring scale pop + emerald circle fill
+        float popScale = 1f + 0.30f * MathF.Sin(Math.Clamp(p / 0.28f, 0f, 1f) * MathF.PI);
+        float fillAlpha = Math.Clamp(p / 0.14f, 0f, 1f);
+        float curR = radius * popScale;
+        _dotPaint.Color = emerald.WithAlpha((byte)MathF.Round(248f * fillAlpha * alphaFactor));
+        canvas.DrawCircle(cx, cy, curR, _dotPaint);
+
+        // 3. Progressively trimmed crisp white checkmark
+        float checkT = Math.Clamp((p - 0.06f) / 0.22f, 0f, 1f);
+        if (checkT > 0.02f)
+        {
+            float x0 = cx - curR * 0.42f, y0 = cy + curR * 0.02f;
+            float x1 = cx - curR * 0.08f, y1 = cy + curR * 0.38f;
+            float x2 = cx + curR * 0.46f, y2 = cy - curR * 0.32f;
+
+            _iconPath.Reset();
+            _iconPath.MoveTo(x0, y0);
+            if (checkT <= 0.42f)
+            {
+                float seg = checkT / 0.42f;
+                _iconPath.LineTo(x0 + (x1 - x0) * seg, y0 + (y1 - y0) * seg);
+            }
+            else
+            {
+                float seg = (checkT - 0.42f) / 0.58f;
+                _iconPath.LineTo(x1, y1);
+                _iconPath.LineTo(x1 + (x2 - x1) * seg, y1 + (y2 - y1) * seg);
+            }
+
+            _strokePaint.Color = SKColors.White.WithAlpha((byte)MathF.Round(250f * alphaFactor));
+            _strokePaint.StrokeWidth = MathF.Max(1.35f, radius * 0.28f);
+            canvas.DrawPath(_iconPath, _strokePaint);
+        }
+    }
+
+    private void DrawTodoStrikethroughTitle(
+        SKCanvas canvas,
+        string title,
+        SKFont font,
+        float x,
+        float baselineY,
+        float cy,
+        float maxWidth,
+        SKColor textColor,
+        float completionProgress,
+        float alphaFactor)
+    {
+        string fit = FitTextWithEllipsis(title, font, maxWidth);
+        if (completionProgress < 0f)
+        {
+            _textPaint.Color = textColor.WithAlpha((byte)(textColor.Alpha * alphaFactor));
+            DrawTextWithFallback(canvas, fit, x, baselineY, SKTextAlign.Left, font, _textPaint);
+            return;
+        }
+
+        float p = Math.Clamp(completionProgress, 0f, 1f);
+        float dimT = Math.Clamp((p - 0.14f) / 0.34f, 0f, 1f);
+        float textAlphaFactor = (1f - 0.54f * dimT) * alphaFactor;
+        _textPaint.Color = textColor.WithAlpha((byte)MathF.Round(textColor.Alpha * textAlphaFactor));
+        DrawTextWithFallback(canvas, fit, x, baselineY, SKTextAlign.Left, font, _textPaint);
+
+        float strikeT = EaseOutCubic(Math.Clamp((p - 0.14f) / 0.36f, 0f, 1f));
+        if (strikeT > 0.01f)
+        {
+            float w = MathF.Min(maxWidth, font.MeasureText(fit));
+            if (w > 2f)
+            {
+                _strokePaint.Color = new SKColor(16, 185, 129, (byte)MathF.Round(215f * alphaFactor));
+                _strokePaint.StrokeWidth = 1.25f;
+                canvas.DrawLine(x, cy, x + w * strikeT, cy, _strokePaint);
+            }
+        }
+    }
+
+    private void DrawVectorCheckmark(SKCanvas canvas, float cx, float cy, float size, SKColor color, float strokeWidth)
+    {
+        _iconPath.Reset();
+        _iconPath.MoveTo(cx - size * 0.65f, cy + size * 0.05f);
+        _iconPath.LineTo(cx - size * 0.12f, cy + size * 0.58f);
+        _iconPath.LineTo(cx + size * 0.72f, cy - size * 0.48f);
+        _strokePaint.Color = color;
+        _strokePaint.StrokeWidth = strokeWidth;
+        canvas.DrawPath(_iconPath, _strokePaint);
     }
 
     private void DrawQuickReminderChip(
@@ -6869,7 +7109,8 @@ public readonly record struct NotchRenderFrame(
     float TabTransitionProgress = 1f,
     bool IsCollapsing = false,
     bool IsHoveringRecordStop = false,
-    float RecordPulsePhase = 0f)
+    float RecordPulsePhase = 0f,
+    IReadOnlyList<CompletingReminder>? CompletingReminders = null)
 {
     public bool IsAlertBannerActive =>
         ExpandProgress < 0.25f &&

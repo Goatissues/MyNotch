@@ -50,6 +50,8 @@ public sealed partial class CompositionGlassHost : IDisposable
     private int _pixelWidth;
     private int _pixelHeight;
     private (float Left, float Top, float W, float H, float R, float F, float Dpi, bool IsNotch, bool EdgeRefract)? _lastMaskKey;
+    private float _lastBlurPx = -1f;
+    private SKRectI _prevMaskClearBounds;
     private bool _disposed;
 
     public CompositionGlassHost(
@@ -170,6 +172,7 @@ public sealed partial class CompositionGlassHost : IDisposable
         _rimVisual.Size = size;
         _uiVisual.Size = size;
         _lastMaskKey = null;
+        _prevMaskClearBounds = SKRectI.Empty;
     }
 
     public void UpdateGlass(
@@ -198,16 +201,43 @@ public sealed partial class CompositionGlassHost : IDisposable
         // Fade the razor-edge refraction gently at heavy blurs so it never sharpens over frosted glass
         _rimVisual.Opacity = clampedOpacity * Math.Clamp(0.72f - (blurPx * 0.012f), 0.28f, 0.68f);
 
-        _glassEffectBrush.Properties.InsertScalar("GlassBlur.BlurAmount", Math.Clamp(blurPx, 0.8f, 34f));
+        float targetBlur = Math.Clamp(blurPx, 0.8f, 34f);
+        if (MathF.Abs(targetBlur - _lastBlurPx) >= 0.05f)
+        {
+            _lastBlurPx = targetBlur;
+            _glassEffectBrush.Properties.InsertScalar("GlassBlur.BlurAmount", targetBlur);
+        }
 
         var key = (logicalRect.Left, logicalRect.Top, logicalRect.Width, logicalRect.Height, cornerRadius, filletRadius, dpiScale, isNotch, enableEdgeRefraction);
         if (_lastMaskKey != key)
         {
             _lastMaskKey = key;
 
+            float clearBleed = 20f + filletRadius * 1.4f;
+            var curClearPhys = new SKRectI(
+                Math.Max(0, (int)MathF.Floor((logicalRect.Left - clearBleed) * dpiScale)),
+                Math.Max(0, (int)MathF.Floor(MathF.Max(0f, logicalRect.Top - 16f) * dpiScale)),
+                Math.Min(_pixelWidth, (int)MathF.Ceiling((logicalRect.Right + clearBleed) * dpiScale)),
+                Math.Min(_pixelHeight, (int)MathF.Ceiling((logicalRect.Bottom + 20f) * dpiScale)));
+            bool fullClear = _prevMaskClearBounds.IsEmpty;
+            SKRect clearClip = fullClear
+                ? default
+                : ToRect(SKRectI.Union(_prevMaskClearBounds, curClearPhys));
+            _prevMaskClearBounds = curClearPhys;
+
             using (var c = new SKCanvas(_maskBitmap))
             {
-                c.Clear(SKColors.Transparent);
+                if (fullClear)
+                {
+                    c.Clear(SKColors.Transparent);
+                }
+                else
+                {
+                    c.Save();
+                    c.ClipRect(clearClip);
+                    c.Clear(SKColors.Transparent);
+                    c.Restore();
+                }
                 c.Scale(dpiScale, dpiScale);
                 c.DrawPath(pillPath, _maskFillPaint);
                 c.Flush();
@@ -221,7 +251,17 @@ public sealed partial class CompositionGlassHost : IDisposable
 
                 using (var c = new SKCanvas(_rimMaskBitmap))
                 {
-                    c.Clear(SKColors.Transparent);
+                    if (fullClear)
+                    {
+                        c.Clear(SKColors.Transparent);
+                    }
+                    else
+                    {
+                        c.Save();
+                        c.ClipRect(clearClip);
+                        c.Clear(SKColors.Transparent);
+                        c.Restore();
+                    }
                     c.Scale(dpiScale, dpiScale);
                     c.ClipPath(pillPath, SKClipOperation.Intersect, antialias: true);
                     c.DrawPath(isNotch ? borderPath : pillPath, _rimMaskPaint);
@@ -235,6 +275,8 @@ public sealed partial class CompositionGlassHost : IDisposable
         _glassVisual.IsVisible = true;
         _rimVisual.IsVisible = enableEdgeRefraction;
     }
+
+    private static SKRect ToRect(SKRectI r) => new(r.Left, r.Top, r.Right, r.Bottom);
 
     private void UploadAndPresent(IDXGISwapChain1 swapChain, SKBitmap bitmap)
     {

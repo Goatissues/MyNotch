@@ -90,6 +90,10 @@ public sealed record ReminderItem(
     bool IsTriggered,
     bool IsDone);
 
+public sealed record CompletingReminder(
+    ReminderItem Item,
+    float Progress);
+
 public sealed record NotificationFeedState(
     bool IsListenerConnected,
     string ListenerStatus,
