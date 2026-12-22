@@ -267,6 +267,10 @@ public sealed class NotchWindow : IDisposable
     public bool IsWindowHidden => _windowHidden;
     public event Action? TopmostAsserted;
     public bool IsGameStripActive => _isFullscreen && _config.FullscreenBehavior == FullscreenBehavior.GameStrip && !_isExpanded;
+    public bool IsGameBarAlertActive =>
+        IsGameStripActive &&
+        !_manualHidden &&
+        (_notificationsState.DueReminderBanner is not null || _notificationsState.ActiveBanner is not null);
     public bool IsFullscreenPillActive => _isFullscreen && _config.FullscreenBehavior == FullscreenBehavior.FloatingPill;
     private bool IsOverlapHandleActive => !_isFullscreen && _isOverlapped && !HoldExpandedForPhoneQr;
     public bool IsTopEdgeHandleActive => (_isFullscreen && _config.FullscreenBehavior == FullscreenBehavior.TopEdgeHandle) || IsOverlapHandleActive;
@@ -714,7 +718,9 @@ public sealed class NotchWindow : IDisposable
     public void UpdateNotificationsState(NotificationFeedState state)
     {
         bool hadBanner = IsAlertBannerActive;
+        bool hadGameAlert = IsGameBarAlertActive;
         uint prevBannerId = _notificationsState.ActiveBanner?.Id ?? 0;
+        Guid prevRemId = _notificationsState.DueReminderBanner?.Id ?? default;
         _notificationsState = state;
 
         uint newestId = _notificationsState.Notifications.Count > 0 ? _notificationsState.Notifications[0].Id : 0;
@@ -752,6 +758,7 @@ public sealed class NotchWindow : IDisposable
             _notificationScrollOffset = maxScroll;
         }
         bool hasBanner = IsAlertBannerActive;
+        bool hasGameAlert = IsGameBarAlertActive;
         if (hadBanner != hasBanner)
         {
             if (!hasBanner && _bannerHoverNotified)
@@ -763,6 +770,19 @@ public sealed class NotchWindow : IDisposable
             SyncCaptureAffinity();
             SyncOpticalBackdropState(forceCapture: hasBanner);
             StartGeometryAnimation();
+        }
+        else if (hadGameAlert != hasGameAlert)
+        {
+            if (hasGameAlert && !_windowHidden) EnsureTopmost();
+            StartGeometryAnimation();
+        }
+        else if (hasGameAlert &&
+                 (prevBannerId != (_notificationsState.ActiveBanner?.Id ?? 0) ||
+                  prevRemId != (_notificationsState.DueReminderBanner?.Id ?? default)))
+        {
+            if (!_windowHidden) EnsureTopmost();
+            if (!_isAnimating) RenderCurrentFrame();
+            return;
         }
 
         if (!_isAnimating && !_windowHidden)
@@ -2085,6 +2105,10 @@ public sealed class NotchWindow : IDisposable
             showMicMuted,
             _launcherState.IsRecording);
         float hwndSafeW = MathF.Max(220f, _config.MaxLogicalWidth - (_config.EffectiveFilletRadius * 2f + 16f));
+        if (IsGameBarAlertActive)
+        {
+            desired = MathF.Max(desired, 360f);
+        }
         return MathF.Min(desired, hwndSafeW);
     }
 
@@ -2101,7 +2125,7 @@ public sealed class NotchWindow : IDisposable
     private float GetTargetCollapsedHeight() => IsAlertBannerActive
         ? (IsOtpBannerActive ? 86f : 82f)
         : IsGameStripActive
-            ? 27f
+            ? (IsGameBarAlertActive ? 54f : 27f)
             : IsHudPopupActive
                 ? MathF.Max(_config.EffectiveCollapsedHeight, 33f)
                 : IsTopEdgeHandleActive
@@ -2111,7 +2135,9 @@ public sealed class NotchWindow : IDisposable
     private float GetTargetCollapsedRadius() => IsAlertBannerActive
         ? MathF.Min(24f, _config.EffectiveExpandedRadius)
         : IsGameStripActive
-            ? (EffectiveMode == IslandMode.Notch ? 11f : 13.5f)
+            ? (EffectiveMode == IslandMode.Notch
+                ? (IsGameBarAlertActive ? 15f : 11f)
+                : (IsGameBarAlertActive ? 16.5f : 13.5f))
             : IsHudPopupActive
                 ? MathF.Max(_config.EffectiveCollapsedRadius, 16.5f)
                 : IsTopEdgeHandleActive

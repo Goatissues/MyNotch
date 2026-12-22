@@ -1308,6 +1308,8 @@ public sealed partial class NotchRenderer : IDisposable
     {
         bool isGlassShell = frame.GameStripBackground == GameStripBackground.Glass;
         bool isLightSurface = isGlassShell && NotchThemes.IsLightTheme(frame.BackgroundColor);
+        bool hasGameAlert = frame.Notifications.DueReminderBanner is not null || frame.Notifications.ActiveBanner is not null;
+        float alertProgress = Math.Clamp((rect.Height - 28f) / 24f, 0f, 1f);
 
         if (isGlassShell)
         {
@@ -1324,6 +1326,20 @@ public sealed partial class NotchRenderer : IDisposable
                 _imagePaint.Color = SKColors.White;
                 canvas.DrawImage(shell, dest, LinearSampling, _imagePaint);
             }
+        }
+        else if (alertProgress > 0.04f)
+        {
+            // NumbersOnly stays completely borderless at rest, then fades in a sleek theme-matched
+            // readable backing only while a notification toast is visible over the game.
+            SKColor numBg = NotchThemes.IsLightTheme(frame.BackgroundColor)
+                ? new SKColor(18, 22, 30)
+                : frame.BackgroundColor;
+            _fillPaint.Color = numBg.WithAlpha((byte)MathF.Round(198f * alertProgress));
+            canvas.DrawPath(_pillPath, _fillPaint);
+            _borderPaint.Shader = null;
+            _borderPaint.StrokeWidth = 1f;
+            _borderPaint.Color = frame.BorderColor.WithAlpha((byte)MathF.Round(96f * alertProgress));
+            canvas.DrawPath(frame.Mode == IslandMode.Notch ? _borderPath : _pillPath, _borderPaint);
         }
 
         SKColor ink = isGlassShell ? frame.TextColor : new SKColor(246, 248, 252, 255);
@@ -1350,14 +1366,14 @@ public sealed partial class NotchRenderer : IDisposable
         bool showMicMuted = frame.Calls.MicInUse && frame.Calls.IsMicMuted;
         bool showRecording = frame.Launcher.IsRecording;
 
-        float midY = rect.MidY + (frame.Mode == IslandMode.Notch ? -0.3f : 0f);
+        float midY = rect.Top + MathF.Min(rect.Height * 0.5f, 13.5f) + (frame.Mode == IslandMode.Notch ? -0.3f : 0f);
         float textY = midY + 4.0f;
         float subTextY = midY + 3.4f;
         float x = rect.Left + GameStripPadX;
         bool needDivider = false;
 
         canvas.Save();
-        if (isGlassShell)
+        if (isGlassShell || alertProgress > 0.04f)
         {
             canvas.ClipPath(_pillPath, SKClipOperation.Intersect, antialias: true);
         }
@@ -1528,9 +1544,205 @@ public sealed partial class NotchRenderer : IDisposable
             canvas.DrawText(timeText, rect.Right - GameStripPadX, textY, SKTextAlign.Right, valFont, _textPaint);
         }
 
+        if (hasGameAlert && alertProgress > 0.05f)
+        {
+            DrawGameStripNotificationRow(
+                canvas, rect, frame, alertProgress, isGlassShell, isLightSurface,
+                ink, labelColor, subValueColor, valueColor, dividerColor, emerald, amber);
+        }
+
         _textPaint.ImageFilter = null;
         _iconPaint.ImageFilter = null;
         canvas.Restore();
+    }
+
+    private void DrawGameStripNotificationRow(
+        SKCanvas canvas,
+        SKRect rect,
+        NotchRenderFrame frame,
+        float alphaFactor,
+        bool isGlassShell,
+        bool isLightSurface,
+        SKColor ink,
+        SKColor labelColor,
+        SKColor subValueColor,
+        SKColor valueColor,
+        SKColor dividerColor,
+        SKColor emerald,
+        SKColor amber)
+    {
+        float lineY = rect.Top + 26.5f;
+        _gameSparkPaint.Shader = null;
+        _gameSparkPaint.StrokeWidth = 0.85f;
+        _gameSparkPaint.Color = dividerColor.WithAlpha((byte)MathF.Round(dividerColor.Alpha * alphaFactor));
+        canvas.DrawLine(rect.Left + GameStripPadX, lineY, rect.Right - GameStripPadX, lineY, _gameSparkPaint);
+
+        float rowMidY = rect.Top + 39.5f;
+        float rowLeft = rect.Left + GameStripPadX;
+        float rowRight = rect.Right - GameStripPadX;
+        byte aVal = (byte)MathF.Round(valueColor.Alpha * alphaFactor);
+        byte aSub = (byte)MathF.Round(subValueColor.Alpha * alphaFactor);
+        byte a255 = (byte)MathF.Round(255f * alphaFactor);
+
+        var prevImgFilter = _textPaint.ImageFilter;
+        var prevIconFilter = _iconPaint.ImageFilter;
+        if (!isGlassShell)
+        {
+            // Restore clean sharp text on top of the NumbersOnly notification backing
+            _textPaint.ImageFilter = null;
+            _iconPaint.ImageFilter = null;
+        }
+
+        if (frame.Notifications.DueReminderBanner is ReminderItem rem)
+        {
+            var badgeRect = new SKRect(rowLeft, rowMidY - 8.5f, rowLeft + 17f, rowMidY + 8.5f);
+            _dotPaint.Color = amber.WithAlpha((byte)MathF.Round(38f * alphaFactor));
+            canvas.DrawRoundRect(badgeRect, 5f, 5f, _dotPaint);
+            DrawLucideIcon(canvas, Lucide.Bell, badgeRect.MidX, badgeRect.MidY, 10.5f, amber.WithAlpha(a255), 1.8f);
+
+            float textL = badgeRect.Right + 8f;
+            SKFont lblFont = _gameLabelFont ?? _smallFont;
+            SKFont bodyFont = _gameSubFont ?? _smallMediumFont;
+
+            string remTag = "REMINDER";
+            _textPaint.Color = amber.WithAlpha(a255);
+            canvas.DrawText(remTag, textL, rowMidY + 3.4f, SKTextAlign.Left, lblFont, _textPaint);
+            float tagW = lblFont.MeasureText(remTag);
+
+            string dueTag = "DUE";
+            float dueW = lblFont.MeasureText(dueTag);
+            float duePillW = dueW + 12f;
+            var dueRect = new SKRect(rowRight - duePillW, rowMidY - 7.5f, rowRight, rowMidY + 7.5f);
+            _dotPaint.Color = amber.WithAlpha((byte)MathF.Round(32f * alphaFactor));
+            canvas.DrawRoundRect(dueRect, 4.5f, 4.5f, _dotPaint);
+            _textPaint.Color = amber.WithAlpha(a255);
+            canvas.DrawText(dueTag, dueRect.MidX, rowMidY + 3.2f, SKTextAlign.Center, lblFont, _textPaint);
+
+            float titleL = textL + tagW + 7f;
+            float maxTitleW = MathF.Max(20f, dueRect.Left - 8f - titleL);
+            _textPaint.Color = valueColor.WithAlpha(aVal);
+            DrawTextWithFallback(canvas, FitTextWithEllipsis(rem.Title, bodyFont, maxTitleW), titleL, rowMidY + 3.6f, SKTextAlign.Left, bodyFont, _textPaint);
+        }
+        else if (frame.Notifications.ActiveBanner is MirroredNotification n)
+        {
+            bool isOtp = OtpCodeExtractor.TryExtract(n.Title, n.Body, out string otpCode);
+            var ico = new SKRect(rowLeft, rowMidY - 9f, rowLeft + 18f, rowMidY + 9f);
+            if (n.AppIcon is { Handle: not 0 } appIco)
+            {
+                _dotPaint.Color = new SKColor(20, 23, 32, (byte)MathF.Round(230f * alphaFactor));
+                canvas.DrawRoundRect(ico, 5f, 5f, _dotPaint);
+                canvas.Save();
+                _clipPath.Reset();
+                _clipPath.AddRoundRect(ico, 5f, 5f);
+                canvas.ClipPath(_clipPath, SKClipOperation.Intersect, antialias: true);
+                _imagePaint.Color = SKColors.White.WithAlpha(a255);
+                canvas.DrawImage(appIco, ico, LinearSampling, _imagePaint);
+                _imagePaint.Color = SKColors.White;
+                canvas.Restore();
+            }
+            else
+            {
+                bool isCodexBrand = n.AppName.Contains("Codex", StringComparison.OrdinalIgnoreCase) ||
+                                    n.AppName.Contains("OpenAI", StringComparison.OrdinalIgnoreCase);
+                SKColor badgeColor = isOtp
+                    ? new SKColor(16, 185, 129)
+                    : isCodexBrand ? new SKColor(18, 22, 34) : ResolveAppBadgeColor(n.AppName);
+                _dotPaint.Color = badgeColor.WithAlpha((byte)MathF.Round(238f * alphaFactor));
+                canvas.DrawRoundRect(ico, 5f, 5f, _dotPaint);
+                if (!TryDrawCuratedAppGlyph(canvas, ico, n.AppName, alphaFactor))
+                {
+                    string glyph = string.IsNullOrWhiteSpace(n.AppName) ? "!" : n.AppName.Trim()[0].ToString().ToUpperInvariant();
+                    _textPaint.Color = SKColors.White.WithAlpha(a255);
+                    canvas.DrawText(glyph, ico.MidX, ico.MidY + 3.8f, SKTextAlign.Center, _gameValueFont ?? _smallMediumFont, _textPaint);
+                }
+            }
+
+            if (isOtp)
+            {
+                _borderPaint.Shader = null;
+                _borderPaint.Color = emerald.WithAlpha((byte)MathF.Round(195f * alphaFactor));
+                _borderPaint.StrokeWidth = 1.2f;
+                canvas.DrawRoundRect(ico, 5f, 5f, _borderPaint);
+                _borderPaint.StrokeWidth = 1f;
+            }
+
+            SKFont lblFont = _gameLabelFont ?? _smallFont;
+            SKFont bodyFont = _gameSubFont ?? _smallMediumFont;
+            float textL = ico.Right + 8f;
+            float textR = rowRight;
+
+            if (isOtp)
+            {
+                string otpFormatted = OtpCodeExtractor.FormatForDisplay(otpCode);
+                string otpTag = string.Equals(frame.CopiedOtpCode, otpCode, StringComparison.Ordinal)
+                    ? $"{otpFormatted} \u2713"
+                    : otpFormatted;
+                float tagW = bodyFont.MeasureText(otpTag) + 14f;
+                var otpPill = new SKRect(rowRight - tagW, rowMidY - 8.5f, rowRight, rowMidY + 8.5f);
+                _dotPaint.Color = emerald.WithAlpha((byte)MathF.Round(44f * alphaFactor));
+                canvas.DrawRoundRect(otpPill, 5f, 5f, _dotPaint);
+                _strokePaint.Color = emerald.WithAlpha((byte)MathF.Round(140f * alphaFactor));
+                _strokePaint.StrokeWidth = 0.85f;
+                canvas.DrawRoundRect(otpPill, 5f, 5f, _strokePaint);
+                _textPaint.Color = emerald.WithAlpha(a255);
+                canvas.DrawText(otpTag, otpPill.MidX, rowMidY + 3.5f, SKTextAlign.Center, bodyFont, _textPaint);
+                textR = otpPill.Left - 8f;
+            }
+
+            string cleanApp = SanitizeNotificationText(n.AppName);
+            string cleanTitle = SanitizeNotificationText(n.Title);
+            string cleanBody = SanitizeNotificationText(n.Body);
+
+            SKColor accentInk = isOtp
+                ? emerald
+                : (isLightSurface ? frame.TextColor : frame.AccentColor);
+            if (!isOtp && !isLightSurface && frame.AccentColor.Alpha < 180)
+            {
+                accentInk = ink;
+            }
+
+            string appPrefix = string.IsNullOrWhiteSpace(cleanApp) ? "ALERT" : cleanApp;
+            float maxAppW = MathF.Min(92f, MathF.Max(36f, (textR - textL) * 0.34f));
+            string fitApp = FitTextWithEllipsis(appPrefix, lblFont, maxAppW);
+            _textPaint.Color = accentInk.WithAlpha(a255);
+            DrawTextWithFallback(canvas, fitApp, textL, rowMidY + 3.3f, SKTextAlign.Left, lblFont, _textPaint);
+            float appW = lblFont.MeasureText(fitApp);
+
+            float msgL = textL + appW + 6f;
+            float msgMaxW = MathF.Max(20f, textR - msgL);
+            string msgText = string.IsNullOrWhiteSpace(cleanBody) || string.Equals(cleanTitle, cleanBody, StringComparison.OrdinalIgnoreCase)
+                ? cleanTitle
+                : (string.IsNullOrWhiteSpace(cleanTitle) ? cleanBody : $"{cleanTitle} \u00B7 {cleanBody}");
+
+            _textPaint.Color = valueColor.WithAlpha(aVal);
+            if (!string.IsNullOrWhiteSpace(cleanTitle) && !string.IsNullOrWhiteSpace(cleanBody) && !string.Equals(cleanTitle, cleanBody, StringComparison.OrdinalIgnoreCase))
+            {
+                // Draw Title bright and Body slightly muted if both fit, otherwise clean combined ellipsis
+                float titleW = bodyFont.MeasureText(cleanTitle);
+                if (titleW < msgMaxW * 0.58f)
+                {
+                    DrawTextWithFallback(canvas, cleanTitle, msgL, rowMidY + 3.6f, SKTextAlign.Left, bodyFont, _textPaint);
+                    float bodyL = msgL + titleW + 5f;
+                    float bodyMaxW = MathF.Max(12f, textR - bodyL);
+                    if (bodyMaxW > 18f)
+                    {
+                        _textPaint.Color = subValueColor.WithAlpha(aSub);
+                        DrawTextWithFallback(canvas, FitTextWithEllipsis($"\u00B7 {cleanBody}", bodyFont, bodyMaxW), bodyL, rowMidY + 3.6f, SKTextAlign.Left, bodyFont, _textPaint);
+                    }
+                }
+                else
+                {
+                    DrawTextWithFallback(canvas, FitTextWithEllipsis(msgText, bodyFont, msgMaxW), msgL, rowMidY + 3.6f, SKTextAlign.Left, bodyFont, _textPaint);
+                }
+            }
+            else
+            {
+                DrawTextWithFallback(canvas, FitTextWithEllipsis(msgText, bodyFont, msgMaxW), msgL, rowMidY + 3.6f, SKTextAlign.Left, bodyFont, _textPaint);
+            }
+        }
+
+        _textPaint.ImageFilter = prevImgFilter;
+        _iconPaint.ImageFilter = prevIconFilter;
     }
 
     private void DrawGameStripHairlineBar(SKCanvas canvas, float left, float midY, float width, float height, float ratio, SKColor fill, SKColor track)
